@@ -1,0 +1,350 @@
+// Low-poly, flat-shaded models built from a plane's parts. Plain script: attaches globalThis.Models.
+// Axes: nose points to -Z, up is +Y, right wing is +X. Units are metres.
+(function () {
+  const T = THREE;
+  const mats = {};
+  function mat(color, opts) {
+    const key = color + JSON.stringify(opts || {});
+    if (!mats[key]) mats[key] = new T.MeshPhongMaterial(Object.assign({ color, flatShading: true, shininess: 18 }, opts || {}));
+    return mats[key];
+  }
+  const PAINTS = [
+    { id: 'white', name: 'Snow', main: 0xeef1f4, accent: 0x2a6fdb },
+    { id: 'red', name: 'Fire', main: 0xe23b2e, accent: 0xf6f1e7 },
+    { id: 'blue', name: 'Sky', main: 0x2a6fdb, accent: 0xf2c230 },
+    { id: 'yellow', name: 'Bee', main: 0xf2c230, accent: 0x1d2226 },
+    { id: 'green', name: 'Lime', main: 0x58c24a, accent: 0xf6f1e7 },
+    { id: 'purple', name: 'Grape', main: 0x7b4fd6, accent: 0xff8a1f },
+    { id: 'black', name: 'Night', main: 0x2b2f36, accent: 0xff4f6d },
+  ];
+
+  // Flat trapezoid panel (wing, tailplane) in the XZ plane, thickness t, swept back by `sweep` metres at the tip.
+  function panel(span, rootC, tipC, sweep, t, m1, m2) {
+    const g = new T.Group();
+    const half = (side) => {
+      const sh = new T.Shape();
+      sh.moveTo(0, -rootC / 2); sh.lineTo(side * span / 2, -tipC / 2 + sweep);
+      sh.lineTo(side * span / 2, tipC / 2 + sweep); sh.lineTo(0, rootC / 2); sh.lineTo(0, -rootC / 2);
+      const geo = new T.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
+      geo.rotateX(Math.PI / 2); geo.translate(0, t / 2, 0);
+      const mesh = new T.Mesh(geo, m1);
+      g.add(mesh);
+      if (m2) { // accent stripe near the tip
+        const s = new T.Mesh(new T.BoxGeometry(span * 0.08, t * 1.15, tipC * 1.02), m2);
+        s.position.set(side * span * 0.40, 0, sweep * 0.8); g.add(s);
+      }
+    };
+    half(1); half(-1);
+    return g;
+  }
+  function fin(h, rootC, tipC, sweep, t, m) {
+    const sh = new T.Shape();
+    sh.moveTo(-rootC / 2, 0); sh.lineTo(-tipC / 2 + sweep, h); sh.lineTo(tipC / 2 + sweep, h); sh.lineTo(rootC / 2, 0); sh.lineTo(-rootC / 2, 0);
+    const geo = new T.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
+    geo.translate(0, 0, -t / 2); geo.rotateY(-Math.PI / 2); // chord runs nose-to-tail, tip swept back
+    return new T.Mesh(geo, m);
+  }
+  // A moving control surface (aileron, elevator half) hinged on the trailing edge of a panel made by panel().
+  // from/to: fraction of the half-span it covers; frac: fraction of the local chord.
+  function surface(span, rootC, tipC, sweep, t, side, from, to, frac, m) {
+    const te = f => ({ x: side * f * span / 2, z: rootC / 2 + (tipC / 2 + sweep - rootC / 2) * f, c: rootC + (tipC - rootC) * f });
+    const a = te(from), b = te(to), mid = te((from + to) / 2), w = Math.hypot(b.x - a.x, b.z - a.z), cs = mid.c * frac;
+    const outer = new T.Group(); outer.position.set(mid.x, 0, mid.z - cs); outer.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+    const hinge = new T.Group(); outer.add(hinge);
+    const geo = new T.BoxGeometry(w, t * 1.12, cs); geo.translate(0, 0, cs / 2); // leading edge on the hinge line
+    hinge.add(new T.Mesh(geo, m));
+    outer.userData.hinge = hinge; return outer;
+  }
+  // Faceted body of revolution along Z from a profile [[r, z], ...] (z forward = negative).
+  function lathe(profile, segs, m) {
+    const pts = profile.map(([r, z]) => new T.Vector2(Math.max(0.001, r), z));
+    const geo = new T.LatheGeometry(pts, segs);
+    geo.rotateX(Math.PI / 2);
+    return new T.Mesh(geo, m);
+  }
+
+  function plane(build, opts) {
+    opts = opts || {};
+    const P = globalThis.Phys;
+    const F = P.FUSELAGES.find(x => x.id === build.fus), E = P.ENGINES.find(x => x.id === build.eng), TK = P.TANKS.find(x => x.id === build.tank);
+    const paint = PAINTS.find(p => p.id === build.paint) || PAINTS[0];
+    const main = mat(paint.main), accent = mat(paint.accent), dark = mat(0x22262c), glass = mat(0x1e3a6e, { shininess: 90, specular: 0x88aaff });
+    const metal = mat(0x9aa3ad), glow = new T.MeshBasicMaterial({ color: 0xffa040 });
+    const g = new T.Group();
+    const L = F.len, R = F.wid / 2, jet = E.kind === 'jet';
+    const segs = 6;
+
+    // Fuselage: nose at z = -L/2, tail at +L/2
+    const nose = build.nose === undefined ? 0.5 : +build.nose, tailK = +build.tail || 1, sweepDeg = +build.sweep || 0;
+    const nz = -L / 2 - (jet ? L * 0.14 * (nose - 0.5) : 0); // jets: the cone itself gets longer or shorter
+    const prof = F.id === 'fighter'
+      ? [[0.02 + R * 0.5 * (1 - nose) ** 2, nz], [R * 0.55, -L * 0.36], [R, -L * 0.12], [R, L * 0.25], [R * 0.85, L * 0.45], [R * 0.75, L / 2]]
+      : [[jet ? 0.02 + R * 0.6 * (1 - nose) ** 2 : R * 0.55, nz], [R * 0.85, -L * 0.38], [R, -L * 0.2], [R * 0.9, L * 0.05], [R * 0.45, L * 0.38], [R * 0.2, L / 2]];
+    g.add(lathe(prof, segs, main));
+    // Canopy
+    const can = new T.Mesh(new T.SphereGeometry(1, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+    can.scale.set(R * 0.75, R * 0.8, L * (F.id === 'pod' ? 0.2 : 0.16));
+    can.position.set(0, R * 0.55, -L * (F.id === 'fighter' ? 0.22 : 0.2));
+    g.add(can);
+    // a pilot in a helmet
+    const pilot = new T.Mesh(new T.IcosahedronGeometry(Math.min(0.24, R * 0.4), 0), mat(0xf2f2f2)); pilot.position.set(0, R * 0.62, -L * (F.id === 'fighter' ? 0.2 : 0.19)); g.add(pilot);
+
+    // Wings
+    const b = build.span, c = build.chord;
+    const sweep = Math.tan(sweepDeg * Math.PI / 180) * b / 2; // tip moves back by this many metres
+    const wingZ = jet ? L * 0.05 : -L * 0.12;
+    const wingY = F.id === 'pod' || F.id === 'ranger' ? R * 0.55 : -R * 0.35; // high wing vs low wing
+    const wing = panel(b, c * 1.2, c * 0.75, sweep, Math.max(0.12, c * 0.12), main, accent);
+    wing.position.set(0, wingY, wingZ);
+    wing.rotation.x = (build.inc === undefined ? 2 : +build.inc) * Math.PI / 180; // incidence: leading edge up
+    g.add(wing);
+    // ailerons: tilt opposite ways to roll the plane
+    const shade = mat(new T.Color(paint.main).multiplyScalar(0.82).getHex()), ctl = { ail: [], elev: [], rud: null };
+    for (const side of [-1, 1]) { const a = surface(b, c * 1.2, c * 0.75, sweep, Math.max(0.12, c * 0.12), side, 0.55, 0.9, 0.26, shade); wing.add(a); ctl.ail.push({ h: a.userData.hinge, side }); }
+    // navigation lights: red on the left wingtip, green on the right, and a blinking strobe on the tail
+    const lamp = (col, x, y, z, blink) => { const l = new T.Mesh(new T.OctahedronGeometry(0.13, 0), new T.MeshBasicMaterial({ color: col })); l.position.set(x, y, z); g.add(l); if (blink) (g.userData.strobes = g.userData.strobes || []).push(l); return l; };
+    lamp(0xff3030, -b / 2 - 0.05, wingY, wingZ + sweep); lamp(0x30ff60, b / 2 + 0.05, wingY, wingZ + sweep);
+
+    // Tail
+    const tspan = Math.max(2.2, Math.min(6, b * 0.32)) * Math.sqrt(tailK), tc = Math.max(0.6, c * 0.7) * Math.sqrt(tailK);
+    const tail = panel(tspan, tc, tc * 0.6, jet ? tc * 0.5 : 0.1, 0.1, main, null);
+    tail.position.set(0, R * 0.15, L * 0.43);
+    g.add(tail);
+    const tsw = jet ? tc * 0.5 : 0.1;
+    for (const side of [-1, 1]) { const e = surface(tspan, tc, tc * 0.6, tsw, 0.1, side, 0.1, 1, 0.38, shade); tail.add(e); ctl.elev.push(e.userData.hinge); }
+    const fh = Math.max(1.1, R * 2.1), frc = tc * 1.3, ftc = tc * 0.6, fsw = jet ? tc * 0.7 : 0.25;
+    const vf = fin(fh, frc, ftc, fsw, 0.12, accent);
+    vf.position.set(0, R * 0.3, L * 0.43);
+    g.add(vf);
+    // rudder: the back of the fin swings left and right
+    { const z0 = frc / 2, z1 = ftc / 2 + fsw, rc = (frc + ftc) / 2 * 0.34, rh = fh * 0.78;
+      const outer = new T.Group(); outer.position.set(0, R * 0.3 + fh * 0.5, L * 0.43 + (z0 + z1) / 2 - rc); outer.rotation.x = Math.atan2(z1 - z0, fh);
+      const hinge = new T.Group(); outer.add(hinge); const geo = new T.BoxGeometry(0.135, rh, rc); geo.translate(0, 0, rc / 2); hinge.add(new T.Mesh(geo, mat(new T.Color(paint.accent).multiplyScalar(0.85).getHex()))); g.add(outer); ctl.rud = hinge; }
+    lamp(0xffffff, 0, R * 0.3 + fh + 0.1, L * 0.43 + fsw, true);
+    lamp(0xff2020, 0, -R - 0.05, 0, true).userData.beacon = true;
+    g.userData.ctl = ctl; g.userData.ctlS = { r: 0, p: 0, y: 0 };
+
+    // Engines
+    g.userData.spinners = []; g.userData.flames = [];
+    if (!jet) {
+      const big = E.id === 'turboprop';
+      const sl = 0.2 + 0.8 * nose; // propeller planes: the spinner goes from a flat cap to a long pointed cone
+      const spin = lathe([[0.02 + 0.25 * (1 - nose), -sl], [R * 0.4, -sl * 0.2], [R * 0.5, 0]], 6, big ? metal : accent);
+      spin.position.z = -L / 2 + 0.05; g.add(spin);
+      const prop = new T.Group();
+      const n = big ? 4 : E.id === 'flat4' ? 3 : 2, d = big ? 3.0 : E.id === 'flat4' ? 2.0 : 1.6;
+      for (let i = 0; i < n; i++) {
+        const bl = new T.Mesh(new T.BoxGeometry(0.16, d / 2, 0.05), dark);
+        bl.position.y = d / 4; const arm = new T.Group(); arm.add(bl); arm.rotation.z = i * Math.PI * 2 / n; prop.add(arm);
+      }
+      // a faint disc so the prop reads when spinning fast
+      const disc = new T.Mesh(new T.CircleGeometry(d / 2, 10), new T.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.12, side: T.DoubleSide }));
+      prop.add(disc);
+      prop.position.z = -L / 2 - 0.1; g.add(prop); g.userData.spinners.push(prop);
+      if (big) { // exhaust stubs
+        for (const sx of [-1, 1]) { const ex = new T.Mesh(new T.CylinderGeometry(0.12, 0.15, 0.5, 5), metal); ex.rotation.z = Math.PI / 2; ex.position.set(sx * R * 0.95, 0, -L * 0.3); g.add(ex); }
+      }
+    } else if (E.id === 'fan') {
+      for (const sx of [-1, 1]) {
+        const nac = lathe([[0.42, -1.1], [0.5, -0.8], [0.48, 0.6], [0.32, 1.1]], 8, metal);
+        nac.position.set(sx * (R + 0.55), R * 0.35, L * 0.22); g.add(nac);
+        const intake = new T.Mesh(new T.CircleGeometry(0.4, 8), dark); intake.position.set(sx * (R + 0.55), R * 0.35, L * 0.22 - 1.11); intake.rotation.y = Math.PI; g.add(intake);
+        const fl = new T.Mesh(new T.ConeGeometry(0.3, 1.2, 6), glow); fl.rotation.x = Math.PI / 2; fl.position.set(sx * (R + 0.55), R * 0.35, L * 0.22 + 1.6); g.add(fl); g.userData.flames.push(fl);
+        const py = new T.Mesh(new T.BoxGeometry(0.5, 0.15, 0.9), main); py.position.set(sx * (R + 0.2), R * 0.35, L * 0.22); g.add(py);
+      }
+    } else {
+      const noz = lathe([[R * 0.75, -0.2], [R * 0.7, 0.6], [R * 0.55, 1.0]], 8, metal); noz.position.z = L / 2; g.add(noz);
+      const fl = new T.Mesh(new T.ConeGeometry(R * 0.5, 3.5, 7), glow); fl.rotation.x = Math.PI / 2; fl.position.z = L / 2 + 2.6; g.add(fl); g.userData.flames.push(fl);
+      for (const sx of [-1, 1]) { const ik = new T.Mesh(new T.BoxGeometry(0.45, 0.7, 2.2), dark); ik.position.set(sx * R * 1.05, 0, -L * 0.12); g.add(ik); }
+    }
+
+    // Fuel tanks you can see: wingtip tanks from 400 L, a belly tank from 2000 L
+    if (TK.L >= 400) {
+      const tr = Math.min(0.55, 0.2 + TK.L / 6000), tl = Math.min(4.5, 1.4 + TK.L / 1200);
+      for (const sx of [-1, 1]) {
+        const tk = lathe([[0.02, -tl / 2], [tr, -tl * 0.25], [tr, tl * 0.25], [0.04, tl / 2]], 6, accent);
+        tk.position.set(sx * b / 2, wingY, wingZ + sweep); g.add(tk);
+      }
+    }
+    if (TK.L >= 2000) {
+      const bt = lathe([[0.02, -2], [0.55, -1], [0.55, 1], [0.05, 2]], 6, metal);
+      bt.position.set(0, -R - 0.55, 0); g.add(bt);
+    }
+    // Autopilot: a little antenna on the spine
+    if (build.ap) { const an = new T.Mesh(new T.ConeGeometry(0.08, 0.8, 4), dark); an.position.set(0, R + 0.35, L * 0.05); g.add(an); }
+
+    // Landing gear: each leg hangs from a hinge so it can fold up (nose leg forward, main legs inward)
+    const gear = new T.Group(), tire = mat(0x1d2226), strut = metal, legs = [];
+    const wheel = (x, z, r, len, fold) => {
+      const leg = new T.Group(); leg.position.set(x, -R + 0.1, z); leg.userData.fold = fold; gear.add(leg); legs.push(leg);
+      const s = new T.Mesh(new T.BoxGeometry(0.12, len, 0.12), strut); s.position.set(0, -len / 2, 0); leg.add(s);
+      const w = new T.Mesh(new T.CylinderGeometry(r, r, r * 0.7, 8), tire); w.rotation.z = Math.PI / 2; w.position.set(0, -len - r * 0.4 - 0.1, 0); leg.add(w);
+    };
+    const gl = F.id === 'fighter' ? 0.9 : 0.55, wr = F.id === 'fighter' ? 0.4 : 0.3;
+    wheel(0, -L * 0.33, wr * 0.85, gl, 'nose');
+    for (const sx of [-1, 1]) wheel(sx * Math.max(R * 1.3, 1.1), L * 0.05, wr, gl, sx);
+    g.add(gear); g.userData.gear = gear; g.userData.legs = legs; g.userData.retracts = jet || E.id === 'turboprop';
+    g.traverse(o => { if (o.isMesh) { o.castShadow = !!opts.shadows; } });
+    // how far the lowest wheel sits below the model's origin, so callers can put it on the ground
+    g.updateMatrixWorld(true);
+    g.userData.lift = -new T.Box3().setFromObject(gear).min.y;
+    return g;
+  }
+  // Gear position: 0 = down and locked, 1 = folded away. The legs swing on their hinges.
+  function setGear(g, k) {
+    const legs = g.userData.legs || [], a = Math.min(1, Math.max(0, k)) * Math.PI / 2 * 0.97;
+    for (const leg of legs) { if (leg.userData.fold === 'nose') leg.rotation.x = a; else leg.rotation.z = -leg.userData.fold * a; }
+    if (g.userData.gear) g.userData.gear.visible = k < 0.99;
+  }
+  // in: roll, pitch, yaw stick positions from -1 to 1 (optional). Surfaces ease toward them.
+  function animate(g, t, th, inp) {
+    const c = g.userData.ctl, sm = g.userData.ctlS;
+    if (c) {
+      inp = inp || {}; const k = 0.18;
+      sm.r += ((inp.roll || 0) - sm.r) * k; sm.p += ((inp.pitch || 0) - sm.p) * k; sm.y += ((inp.yaw || 0) - sm.y) * k;
+      for (const a of c.ail) a.h.rotation.x = -a.side * sm.r * 0.35;   // right stick: right aileron up, left aileron down
+      for (const e of c.elev) e.rotation.x = -sm.p * 0.35;              // stick back (climb): elevator up
+      if (c.rud) c.rud.rotation.y = sm.y * 0.35;
+    }
+    for (const s of g.userData.strobes || []) s.visible = s.userData.beacon ? (t % 1.2) < 0.5 : (t % 1.6) < 0.08 || ((t % 1.6) > 0.2 && (t % 1.6) < 0.26);
+    for (const p of g.userData.spinners || []) p.rotation.z = t * (8 + 50 * th);
+    for (const f of g.userData.flames || []) { const s = 0.15 + th * (0.9 + 0.15 * Math.sin(t * 40)); f.scale.set(1, s, 1); f.visible = th > 0.02; }
+  }
+
+  // ---- Scenery ----
+  function hillGeo() { const g = new T.ConeGeometry(1, 1, 5, 1); g.translate(0, 0.5, 0); return g; }
+  function cloudGeo() {
+    const parts = [[0, 0, 0, 1], [1.1, -0.15, 0.2, 0.75], [-1.0, -0.2, -0.1, 0.7], [0.3, 0.45, -0.3, 0.65]];
+    const geos = parts.map(([x, y, z, r]) => { const g = new T.IcosahedronGeometry(r, 0); g.translate(x, y, z); return g; });
+    return mergeGeos(geos);
+  }
+  function mergeGeos(geos) {
+    let n = 0; geos.forEach(g => { g = g.index ? g.toNonIndexed() : g; n += g.attributes.position.count; });
+    const pos = new Float32Array(n * 3); let o = 0;
+    geos.forEach(g => { g = g.index ? g.toNonIndexed() : g; pos.set(g.attributes.position.array, o); o += g.attributes.position.array.length; });
+    const out = new T.BufferGeometry(); out.setAttribute('position', new T.BufferAttribute(pos, 3)); out.computeVertexNormals();
+    return out;
+  }
+  function city(size) {
+    const g = new T.Group(); const cols = [0xd9dde2, 0xb8c2cc, 0x8fa1b3, 0xe9e4da];
+    let seed = size * 977; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 26 * size; i++) {
+      const h = 40 + rnd() * 160 * size, w = 60 + rnd() * 90;
+      const m = new T.Mesh(new T.BoxGeometry(w, h, w), mat(cols[i % 4]));
+      const a = rnd() * 6.28, r = rnd() * 900 * size;
+      m.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); g.add(m);
+    }
+    return g;
+  }
+  // ---- Detail scenery: shared geometries for instanced meshes (one draw call per kind) ----
+  const geoCache = {};
+  function treeGeo() { return geoCache.tree || (geoCache.tree = (() => { const a = new T.ConeGeometry(0.42, 0.75, 5, 1); a.translate(0, 0.55, 0); const b = new T.ConeGeometry(0.3, 0.5, 5, 1); b.translate(0, 0.9, 0); const c = new T.CylinderGeometry(0.06, 0.08, 0.25, 4); c.translate(0, 0.12, 0); return mergeGeos([a, b, c]); })()); }
+  function forestGeo() { return geoCache.forest || (geoCache.forest = (() => { const g = new T.IcosahedronGeometry(1, 0); g.translate(0, 0.35, 0); return g; })()); }
+  function wallGeo() { return geoCache.wall || (geoCache.wall = (() => { const g = new T.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0); return g; })()); }
+  function roofGeo() { return geoCache.roof || (geoCache.roof = (() => { const g = new T.CylinderGeometry(0.62, 0.62, 1.04, 3, 1); g.rotateZ(Math.PI / 2); g.rotateX(Math.PI / 6); g.scale(1, 0.75, 1); g.translate(0, 1.0, 0); return g; })()); }
+  function boatGeo() { return geoCache.boat || (geoCache.boat = (() => { const h = new T.CylinderGeometry(0.5, 0.2, 3, 4, 1); h.rotateX(Math.PI / 2); h.rotateZ(Math.PI / 4); h.scale(1, 0.5, 1); h.translate(0, 0.25, 0); const c = new T.BoxGeometry(0.6, 0.5, 0.8); c.translate(0, 0.6, 0.4); const w = new T.PlaneGeometry(0.6, 6); w.rotateX(-Math.PI / 2); w.translate(0, 0.05, 4.4); return mergeGeos([h, c, w]); })()); }
+  // Wind turbine: tower and nacelle; the rotor is a separate mesh so it can turn with the wind
+  function turbineGeo() { return geoCache.turb || (geoCache.turb = (() => { const t = new T.CylinderGeometry(1.2, 2.2, 80, 6); t.translate(0, 40, 0); const n = new T.BoxGeometry(3, 3, 8); n.translate(0, 81, 1.5); return mergeGeos([t, n]); })()); }
+  function rotorGeo() { return geoCache.rotor || (geoCache.rotor = (() => { const parts = [new T.OctahedronGeometry(1.6, 0)]; for (let i = 0; i < 3; i++) { const bl = new T.BoxGeometry(2.2, 42, 0.4); bl.translate(0, 21, 0); bl.rotateZ(i * Math.PI * 2 / 3); parts.push(bl); } return mergeGeos(parts); })()); }
+  // Lighthouse: white tower with a red band and a light that glows at dusk
+  function lighthouse() {
+    const g = new T.Group();
+    const tw = new T.Mesh(new T.CylinderGeometry(3, 4.5, 22, 8), mat(0xf4f4f0)); tw.position.y = 11; g.add(tw);
+    const band = new T.Mesh(new T.CylinderGeometry(3.3, 3.6, 5, 8), mat(0xd8322a)); band.position.y = 15; g.add(band);
+    const top = new T.Mesh(new T.CylinderGeometry(2.4, 2.4, 3, 8), new T.MeshBasicMaterial({ color: 0xfff3b0 })); top.position.y = 23.5; g.add(top);
+    const cap = new T.Mesh(new T.ConeGeometry(3.2, 3, 8), mat(0xd8322a)); cap.position.y = 26.5; g.add(cap);
+    const keeper = new T.Mesh(new T.BoxGeometry(8, 5, 6), mat(0xf4f4f0)); keeper.position.set(8, 2.5, 0); g.add(keeper);
+    const kr = new T.Mesh(roofGeo(), mat(0xd8322a)); kr.scale.set(8, 4, 6); kr.position.set(8, 1, 0); g.add(kr);
+    return g;
+  }
+  // Windsock on a pole: call g.userData.point(radians) with the direction the wind blows toward
+  function windsock() {
+    const g = new T.Group();
+    const pole = new T.Mesh(new T.CylinderGeometry(0.25, 0.3, 12, 5), mat(0xdddddd)); pole.position.y = 6; g.add(pole);
+    const sock = new T.Group(); sock.position.y = 11.5; g.add(sock);
+    for (let i = 0; i < 4; i++) { const r0 = 1.4 - i * 0.25, seg = new T.Mesh(new T.CylinderGeometry(r0 - 0.25, r0, 2.2, 6, 1, true), mat(i % 2 ? 0xffffff : 0xff6a1a, { side: T.DoubleSide })); seg.rotation.x = Math.PI / 2; seg.position.z = 1.1 + i * 2.2; sock.add(seg); }
+    g.userData.sock = sock; g.userData.point = (to, droop) => { sock.rotation.y = Math.PI - to; sock.rotation.x = droop || 0; };
+    return g;
+  }
+  function airport(hdg) {
+    const g = new T.Group();
+    // apron, taxiway, terminal, hangars and runway lights
+    const apron = new T.Mesh(new T.BoxGeometry(260, 1.6, 420), mat(0x5a6068)); apron.position.set(250, 0.8, -150); g.add(apron);
+    const taxi = new T.Mesh(new T.BoxGeometry(150, 1.5, 24), mat(0x50555c)); taxi.position.set(105, 0.75, -150); g.add(taxi);
+    const term = new T.Mesh(new T.BoxGeometry(70, 16, 220), mat(0xe9e4da)); term.position.set(420, 8, -150); g.add(term);
+    const glassB = new T.Mesh(new T.BoxGeometry(71, 5, 200), mat(0x2f5f8f, { shininess: 80 })); glassB.position.set(420, 9, -150); g.add(glassB);
+    for (const [z, col] of [[150, 0xb8c2cc], [280, 0x9fb0c0]]) {
+      const hg = new T.Mesh(new T.CylinderGeometry(40, 40, 90, 8, 1, false, 0, Math.PI), mat(col)); hg.rotation.z = Math.PI / 2; hg.rotation.y = Math.PI / 2; hg.position.set(330, 0, z); g.add(hg);
+    }
+    // parked planes on the apron
+    for (let i = 0; i < 3; i++) {
+      const pc = [0xe23b2e, 0x2a6fdb, 0xf2c230][i], pz = -260 + i * 90;
+      const body = new T.Mesh(new T.BoxGeometry(2.4, 2.4, 22), mat(0xeef1f4)); body.position.set(300, 3, pz); g.add(body);
+      const wg = new T.Mesh(new T.BoxGeometry(24, 0.5, 4), mat(pc)); wg.position.set(300, 2.6, pz - 1); g.add(wg);
+      const tl = new T.Mesh(new T.BoxGeometry(0.5, 5, 3), mat(pc)); tl.position.set(300, 5.5, pz + 9.5); g.add(tl);
+    }
+    const lights = new T.InstancedMesh(new T.BoxGeometry(2.2, 1.2, 2.2), new T.MeshBasicMaterial({ color: 0xfff6c8 }), 64), d = new T.Object3D(); let n = 0;
+    for (let z = -1380; z <= 1380; z += 120) for (const x of [-34, 34]) { d.position.set(x, 1.2, z); d.updateMatrix(); lights.setMatrixAt(n++, d.matrix); }
+    lights.count = n; g.add(lights);
+    const thr = (z, col) => { for (let x = -26; x <= 26; x += 8.6) { const l = new T.Mesh(new T.BoxGeometry(3, 1.3, 3), new T.MeshBasicMaterial({ color: col })); l.position.set(x, 1.2, z); g.add(l); } };
+    thr(-1405, 0x40ff70); thr(1405, 0xff4040);
+    const ws = windsock(); ws.position.set(-90, 0, -1150); g.add(ws); g.userData.windsock = ws; g.userData.hdg = hdg;
+    const rw = new T.Mesh(new T.BoxGeometry(60, 2, 2800), mat(0x3a3f46)); rw.position.y = 1; g.add(rw);
+    for (let i = -6; i <= 6; i++) { const s = new T.Mesh(new T.BoxGeometry(4, 2.4, 60), mat(0xffffff)); s.position.set(0, 1.1, i * 200); g.add(s); }
+    const tw = new T.Mesh(new T.CylinderGeometry(8, 10, 45, 6), mat(0xe9e4da)); tw.position.set(180, 22, 300); g.add(tw);
+    const cab = new T.Mesh(new T.CylinderGeometry(14, 10, 10, 6), mat(0x2a6fdb)); cab.position.set(180, 50, 300); g.add(cab);
+    const bcn = new T.Mesh(new T.OctahedronGeometry(3, 0), new T.MeshBasicMaterial({ color: 0x40ff70 })); bcn.position.set(180, 58, 300); g.add(bcn); g.userData.beacon = bcn;
+    g.rotation.y = -hdg;
+    return g;
+  }
+  // Obstacle-course ring: a chunky low-poly hoop with posts of light, facing along the course
+  function ring(R) {
+    const g = new T.Group(), m = new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, fog: false });
+    const tor = new T.Mesh(new T.TorusGeometry(R, R * 0.09, 5, 14), m); g.add(tor);
+    for (const sx of [-1, 1]) { const b = new T.Mesh(new T.OctahedronGeometry(R * 0.16, 0), m); b.position.set(sx * R, 0, 0); g.add(b); }
+    g.userData.mat = m; return g;
+  }
+  // Big checkpoint beacon over the destination airport
+  function beacon(color) {
+    const g = new T.Group();
+    const col = new T.Mesh(new T.CylinderGeometry(400, 400, 6000, 8, 1, true), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false }));
+    col.position.y = 3000; g.add(col);
+    const ring = new T.Mesh(new T.TorusGeometry(900, 90, 4, 8), new T.MeshBasicMaterial({ color }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 1500; g.add(ring); g.userData.ring = ring;
+    return g;
+  }
+  // Text sprite with a constant screen size
+  function label(text, color, bg) {
+    const cv = document.createElement('canvas'); const ctx = cv.getContext('2d');
+    const fs = 44; ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif';
+    const w = Math.ceil(ctx.measureText(text).width) + 28; cv.width = w; cv.height = fs + 22;
+    ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif';
+    if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, w, cv.height); }
+    ctx.fillStyle = color || '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(text, 14, cv.height / 2 + 2);
+    const tex = new T.CanvasTexture(cv); tex.minFilter = T.LinearFilter;
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false })); // drawn over the land; your own plane is drawn after it
+    const k = 0.00042; sp.scale.set(w * k, cv.height * k, 1); sp.renderOrder = 10;
+    sp.userData.setText = (t) => { if (t === text) return; text = t; const nw = Math.ceil(ctx.measureText(t).width) + 28; cv.width = nw; ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif'; if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, nw, cv.height); } ctx.fillStyle = color || '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(t, 14, cv.height / 2 + 2); tex.needsUpdate = true; sp.scale.set(nw * k, cv.height * k, 1); };
+    return sp;
+  }
+  // Low-poly sky dome with a vertical gradient
+  function sky() {
+    const geo = new T.SphereGeometry(450000, 12, 8);
+    const cols = []; const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) cols.push(1, 1, 1);
+    geo.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
+    const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
+    m.userData.paint = (top, mid, bot) => {
+      const a = new T.Color(top), b = new T.Color(mid), c = new T.Color(bot), col = geo.attributes.color;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) / 450000; const cc = y > 0.15 ? b.clone().lerp(a, Math.min(1, (y - 0.15) / 0.6)) : c.clone().lerp(b, Math.max(0, (y + 0.1) / 0.25));
+        col.setXYZ(i, cc.r, cc.g, cc.b);
+      }
+      col.needsUpdate = true;
+    };
+    m.renderOrder = -1;
+    return m;
+  }
+
+  globalThis.Models = { PAINTS, plane, animate, setGear, ring, hillGeo, cloudGeo, city, airport, treeGeo, forestGeo, wallGeo, roofGeo, boatGeo, turbineGeo, rotorGeo, lighthouse, windsock, mergeGeos, beacon, label, sky, mat };
+})();
