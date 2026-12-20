@@ -100,7 +100,10 @@ globalThis.makeTerrain = function (cfg) {
     // game clock starts at 06:00 Atlantic Daylight Time (09:00 UTC) on the longest day of the year
     if (typeof simSeconds === 'number') v.clock.currentTime = C.JulianDate.fromDate(new Date(Date.UTC(2026, 5, 21, 9, 0, 0) + simSeconds * 1000), v.clock.currentTime);
   };
-  T.render = function () { if (!T.ready) return; T.viewer.resize(); T.viewer.render(); };
+  // rain hides the distant land: thicker fog (0 = clear, 1 = heavy rain)
+  let fogK = -1;
+  T.weather = function (k) { if (!T.ready) return; k = Math.round(k * 20) / 20; if (k === fogK) return; fogK = k; T.viewer.scene.fog.density = 1.6e-4 + k * 1.1e-3; };
+    T.render = function () { if (!T.ready) return; T.viewer.resize(); T.viewer.render(); };
 
   // A flat satellite map with street and town names, for finding your house. Click to drop a pin.
   // o: { spot: {lon, lat, name}, plane: {lon, lat}, airports: [{lon, lat, name}], onPick(lon, lat) }

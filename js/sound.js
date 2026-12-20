@@ -42,6 +42,12 @@ globalThis.makeSound = function () {
     const hLp = ctx.createBiquadFilter(); hLp.type = 'lowpass'; hLp.frequency.value = 1800;
     const hornG = ctx.createGain(); hornG.gain.value = 0; horn.connect(hLp); hLp.connect(hornG); hornG.connect(master); horn.start();
     nodes.hornG = hornG;
+    // rain on the windscreen: bright hiss from white noise
+    const wb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), wd = wb.getChannelData(0); for (let i = 0; i < wd.length; i++) wd[i] = Math.random() * 2 - 1;
+    nodes.white = wb;
+    const rs = ctx.createBufferSource(); rs.buffer = wb; rs.loop = true; rs.start();
+    const rHp = ctx.createBiquadFilter(); rHp.type = 'highpass'; rHp.frequency.value = 1500;
+    const rainG = ctx.createGain(); rainG.gain.value = 0; rs.connect(rHp); rHp.connect(rainG); rainG.connect(master); nodes.rainG = rainG;
     return true;
   }
   // browsers only allow sound after a click or key press
@@ -77,6 +83,18 @@ globalThis.makeSound = function () {
       hornT += s.dt || 0.016;
       const on = s.stall >= 1 ? 1 : s.stall > 0 ? (Math.sin(hornT * 2 * Math.PI * 3) > 0 ? 1 : 0) : 0;
       set(n.hornG.gain, on * 0.05, 0.01);
+      set(n.rainG.gain, 0.05 * Math.min(1, s.rain || 0), 0.4);
+    },
+    // Thunder from a lightning flash distKm away: it arrives distKm / 0.34 seconds later
+    // (sound travels about 340 m/s), quieter and deeper the farther away it is.
+    thunder(distKm) {
+      if (muted || !ctx || !nodes || ctx.state !== 'running') return;
+      const t0 = ctx.currentTime + distKm / 0.34, src = ctx.createBufferSource(); src.buffer = nodes.noise; src.loop = true;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = distKm < 2 ? 900 : 120 + 500 / (1 + distKm / 3);
+      const g = ctx.createGain(), peak = 0.6 / (1 + distKm / 4), len = 2 + Math.min(4, distKm / 4);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + (distKm < 2 ? 0.02 : 0.25));
+      g.gain.setTargetAtTime(peak * 0.5, t0 + 0.4, 0.4); g.gain.setTargetAtTime(0, t0 + 0.9, len / 3);
+      src.connect(lp); lp.connect(g); g.connect(nodes.master); src.start(t0, Math.random()); src.stop(t0 + len + 2);
     },
   };
 };

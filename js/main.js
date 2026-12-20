@@ -65,7 +65,7 @@ const MISSIONS = [
   { id: 'm3', name: 'Québec City', legs: ['HFX', 'YQB'], blurb: 'Over the Appalachians to the St. Lawrence.' },
   { id: 'm4', name: 'Capital flight', legs: ['HFX', 'YOW'], blurb: 'Halifax to Ottawa. Fuel planning starts to matter.' },
   { id: 'm5', name: 'Toronto', legs: ['HFX', 'YYZ'], blurb: 'The big one: all the way to Pearson, usually into a westerly headwind.' },
-  { id: 'm6', name: 'Toronto and back', legs: ['HFX', 'YYZ', 'HFX'], blurb: 'Nonstop round trip. Fly over Pearson and come home on one tank before sunset. Headwind out, tailwind home.' },
+  { id: 'm6', name: 'Toronto and back', legs: ['HFX', 'YYZ', 'HFX'], blurb: 'Nonstop round trip. Fly over Pearson and come home on one tank, inside one 15-hour working day. Headwind out, tailwind home.' },
 ];
 // Short hops around the Maritimes: 20 to 60 minutes each, open from the start, with ghost races against classmates
 const HOPS = [
@@ -437,21 +437,23 @@ const TURB = { 0.4: 'Calm air', 1: 'Normal bumps', 1.7: 'Rough and gusty' };
 const turbName = t => t <= 0.6 ? 'calm air' : t < 1.4 ? 'normal bumps' : 'rough and gusty';
 // The automatic "weather of the day": the same for everyone on the same date. Mostly westerlies, like Nova Scotia.
 const WX_TYPES = [
-  { w: 3, name: 'Light westerly', from: [250, 290], kmh: [10, 20], turb: 0.8 },
-  { w: 2, name: 'Breezy westerly', from: [240, 300], kmh: [25, 40], turb: 1.2 },
-  { w: 1.5, name: 'Calm day', from: [0, 359], kmh: [0, 8], turb: 0.4 },
-  { w: 1, name: 'Easterly, rain on the way', from: [60, 120], kmh: [15, 30], turb: 1.3 },
-  { w: 1, name: 'Gusty northwester', from: [300, 330], kmh: [25, 45], turb: 1.7 },
-  { w: 1, name: 'Warm southwesterly', from: [200, 240], kmh: [15, 25], turb: 0.9 },
+  { w: 3, name: 'Light westerly', from: [250, 290], kmh: [10, 20], turb: 0.8, sky: 'clear' },
+  { w: 2, name: 'Breezy westerly', from: [240, 300], kmh: [25, 40], turb: 1.2, sky: 'clear' },
+  { w: 1.5, name: 'Calm day', from: [0, 359], kmh: [0, 8], turb: 0.4, sky: 'clear' },
+  { w: 1.2, name: 'Easterly with rain', from: [60, 120], kmh: [15, 30], turb: 1.3, sky: 'rain' },
+  { w: 1, name: 'Gusty northwester', from: [300, 330], kmh: [25, 45], turb: 1.7, sky: 'clear' },
+  { w: 1, name: 'Warm southwesterly', from: [200, 240], kmh: [15, 25], turb: 0.9, sky: 'clear' },
+  { w: 1, name: 'Hot and humid: thunderstorms', from: [200, 250], kmh: [10, 25], turb: 1.2, sky: 'storm' },
 ];
+const SKIES = { clear: 'clear skies', rain: 'rain and low cloud', storm: 'thunderstorms around' };
 function autoWeather(date) {
   const rnd = seeded('wx' + date), tot = WX_TYPES.reduce((a, t) => a + t.w, 0);
   let r = rnd() * tot, T = WX_TYPES[0]; for (const t of WX_TYPES) { if ((r -= t.w) < 0) { T = t; break; } }
-  return { name: T.name, from: Math.round(T.from[0] + rnd() * (T.from[1] - T.from[0])), kmh: Math.round(T.kmh[0] + rnd() * (T.kmh[1] - T.kmh[0])), turb: T.turb, auto: true };
+  return { name: T.name, from: Math.round(T.from[0] + rnd() * (T.from[1] - T.from[0])), kmh: Math.round(T.kmh[0] + rnd() * (T.kmh[1] - T.kmh[0])), turb: T.turb, sky: T.sky, auto: true };
 }
 function todayWeather() {
   const x = CLS && CLS.wx;
-  if (x && x.mode === 'set') return { name: 'Set by your teacher', from: +x.from || 0, kmh: clamp(+x.kmh || 0, 0, 80), turb: +x.turb || 1, note: x.note || '', auto: false };
+  if (x && x.mode === 'set') return { name: 'Set by your teacher', from: +x.from || 0, kmh: clamp(+x.kmh || 0, 0, 80), turb: +x.turb || 1, sky: SKIES[x.sky] ? x.sky : 'clear', note: x.note || '', auto: false };
   return autoWeather(localDate());
 }
 function applyWeather() {
@@ -466,7 +468,7 @@ function wxEffect() {
   if (Math.abs(a) < 5) return 'Today it barely helps or hurts on the way to Toronto: mostly a crosswind or calm.';
   return a < 0 ? `Flying west to Toronto it's a headwind of about ${Math.round(-a)} km/h at 1500 m, and a tailwind coming home.` : `Flying west to Toronto it's a tailwind of about ${Math.round(a)} km/h at 1500 m. Coming home it's a headwind.`;
 }
-const wxText = w => w.kmh < 3 ? `${w.name}: almost no wind, ${turbName(w.turb)}` : `${w.name}: wind from the ${compass(w.from)} at ${w.kmh} km/h (stronger higher up), ${turbName(w.turb)}`;
+const wxText = w => (w.kmh < 3 ? `${w.name}: almost no wind, ${turbName(w.turb)}` : `${w.name}: wind from the ${compass(w.from)} at ${w.kmh} km/h (stronger higher up), ${turbName(w.turb)}`) + (w.auto && w.sky !== 'rain' && w.sky !== 'storm' ? '' : ', ' + SKIES[w.sky || 'clear']);
 // Design challenges. With none set by the teacher, two rotate in automatically each week.
 const CH_POOL = [
   { metric: 'range', maxCost: 3000 }, { metric: 'speed', fus: 'pod' }, { metric: 'econ', maxCost: 2000 }, { metric: 'roll', fus: 'ranger' },
@@ -575,7 +577,7 @@ function reachOf(m) {
   const p = est.plans[m.id], s = P.stats(G.build), KG = P.FUEL_KG_PER_L;
   if (!p || !isFinite(p.fuel)) return { ok: false, slow: true, ratio: 0, text: 'Can’t fly this' };
   const needL = p.fuel / KG, haveL = s.fuelKg * 0.93 / KG, bill = needL * fuelPrice(G.build);
-  if (p.slow) return { ok: false, slow: true, ratio: 0.5, text: 'Too slow for daylight' };
+  if (p.slow) return { ok: false, slow: true, ratio: 0.5, text: 'Too slow for one day (15 h)' };
   if (!p.fits) return { ok: false, ratio: haveL / needL, text: 'Needs ' + Math.ceil(needL - haveL) + ' L more fuel' };
   return { ok: true, ratio: 1, needL, bill, hours: p.hours, text: Math.round(haveL - needL) + ' L spare · fuel ≈ ' + money(bill) };
 }
@@ -836,7 +838,7 @@ function renderMissions() {
       <span class="st ${done ? 'ok' : lock ? 'lock' : ''}">${lock ? 'Sign in to fly this hop' : (done ? '✓ Done' : 'First finish pays ' + money(HOP_BONUS)) + (r && !r.ok ? ' · Your plane: ' + esc(r.text) : '')}${times ? ' · ' + times : ''}</span></div>
       <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
   }).join('') + `<h3 class="mhead">Missions <small>the long road to Toronto, one at a time</small></h3>`;
-  $('mlist').innerHTML = wxRow + mapRow + `<p class="tip freeTip">Just want to fly around or meet classmates in the air? Try the <button class="linkBtn" data-goto="free">Free fly</button> tab.</p>` + hopCards + MISSIONS.map((mm, i) => {
+  $('mlist').innerHTML = wxRow + todRow() + mapRow + `<p class="tip freeTip">Just want to fly around or meet classmates in the air? Try the <button class="linkBtn" data-goto="free">Free fly</button> tab.</p>` + hopCards + MISSIONS.map((mm, i) => {
     const unlocked = !DEMO && (i === 0 || G.done.includes(MISSIONS[i - 1].id)), done = G.done.includes(mm.id);
     const r = est && estKey === keyOf(G.build) ? reachOf(mm) : null;
     const s = P.stats(G.build), canFly = unlocked && !s.problems.length && s.cost <= budget();
@@ -861,12 +863,14 @@ function renderFree() {
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
     <span class="st">${sp ? 'My spot: <b>' + esc(sp.name || 'Home') + '</b> · saved on this computer only' : 'Saved on this computer only, never shared'}</span></div></div>`;
-  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no sunset</small></h2>` + wxRow + mapRow + freeCard + spotCard;
+  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no time limit</small></h2>` + wxRow + skyRow() + todRow() + mapRow + freeCard + spotCard;
 }
 function listClick(e) {
   const again = () => screen === 'free' ? renderFree() : renderMissions();
   if (e.target.closest('[data-retry-map]')) { TER.failed = ''; loadTerrain(); return again(); }
   const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); return again(); }
+  const dp = e.target.closest('[data-dep]'); if (dp) { departId = dp.dataset.dep; lsSet('bf-depart', departId); return again(); }
+  const fs = e.target.closest('[data-fsky]'); if (fs) { freeSky = fs.dataset.fsky; lsSet('bf-freesky', freeSky); return again(); }
   const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return startFlight(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
   if (e.target.closest('[data-spot]')) return openSpotMap();
@@ -1001,7 +1005,7 @@ let F = null; // current flight
 const W3 = { scene: null, cam: null, ground: null, sky: null, plane: null, beacons: [], labels: [], flat: [], airports: [], peerObjs: new Map(), built: false, camMode: 0, hemi: null, sun: null };
 const CAUSE = {
   fuel: { short: 'Out of fuel', title: 'Out of fuel' }, stall: { short: 'Stall', title: 'Stalled into the ground' }, crash: { short: 'Hit ground', title: 'Hit the ground too hard' },
-  hypoxia: { short: 'Hypoxia', title: 'Pilot blacked out (no oxygen)' }, dark: { short: 'Sunset', title: 'Ran out of daylight' }, field: { short: 'Field landing', title: 'Safe landing in a field, but not at the airport' }, belly: { short: 'Belly landing', title: 'Landed with the wheels still up' }, ditch: { short: 'Ditched', title: 'Ditched in the water (wheels up)' }, flip: { short: 'Flipped in water', title: 'Landed in the water and flipped over' }, quit: { short: 'Quit', title: 'Flight cancelled' }, wrong: { short: 'Wrong airport', title: 'Landed at the wrong airport' },
+  hypoxia: { short: 'Hypoxia', title: 'Pilot blacked out (no oxygen)' }, dark: { short: 'Duty limit', title: 'Over the 15-hour duty limit' }, field: { short: 'Field landing', title: 'Safe landing in a field, but not at the airport' }, belly: { short: 'Belly landing', title: 'Landed with the wheels still up' }, ditch: { short: 'Ditched', title: 'Ditched in the water (wheels up)' }, flip: { short: 'Flipped in water', title: 'Landed in the water and flipped over' }, quit: { short: 'Quit', title: 'Flight cancelled' }, wrong: { short: 'Wrong airport', title: 'Landed at the wrong airport' },
 };
 function buildWorld() {
   if (W3.built) return;
@@ -1162,7 +1166,7 @@ function drawGround(m) {
   if (W3.groundTex) W3.groundTex.needsUpdate = true;
 }
 
-// ---------- Free fly: no bills, no sunset, a ring course off the end of the runway ----------
+// ---------- Free fly: no bills, no time limit, a ring course off the end of the runway ----------
 // Ring positions: metres forward along the runway, metres to the right, height above the airport.
 const COURSE = [[2000, 0, 250], [3500, 300, 350], [5000, -300, 450], [6500, 200, 550], [7800, 1000, 600], [8000, 2300, 650],
   [7000, 3200, 550], [5500, 3000, 450], [4000, 3400, 350], [2500, 3000, 300], [1200, 2200, 250], [1300, 900, 200]];
@@ -1199,6 +1203,7 @@ function startFlight(mid) {
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
       st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
+    setupWx(m, true, a);
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
     W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
     W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1206,7 +1211,7 @@ function startFlight(mid) {
     if (!W3.ringLabel) { W3.ringLabel = M.label('Ring 1', '#1b1b1b', '#ffd23fe6'); W3.scene.add(W3.ringLabel); } W3.ringLabel.visible = true;
     W3.flat.forEach(o => o.visible = !ces); placeSpot();
     W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, null);
-    $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
+    $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium')); $('cesium').after($('wxTint'));
     $('cesium').hidden = $('cesCredit').hidden = !ces;
     $('hTitle').textContent = m.name + ' · no fuel or repair bills';
     $('warpRow').innerHTML = [1, 2, 5, 20, 60, 120].map((w, i) => `<button data-w="${w}" aria-pressed="${w === 1}" title="Key ${i + 1}">${w}×</button>`).join('');
@@ -1226,13 +1231,14 @@ function startFlight(mid) {
   const ces = satOn(), gnd = ces ? a.elev : 0;
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
     st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
+  setupWx(m, false);
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
   m.legs.slice(1).forEach((id, i) => { const bc = M.beacon(i === m.legs.length - 2 ? 0xff5a36 : 0xffd23f); bc.position.set(AIR[id].x, ces ? AIR[id].elev : 0, -AIR[id].y); W3.scene.add(bc); W3.beacons.push(bc); });
   W3.flat.forEach(o => o.visible = !ces); placeSpot();
   W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, AIR[m.legs[m.legs.length - 1]]);
-  $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
+  $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium')); $('cesium').after($('wxTint'));
   $('cesium').hidden = $('cesCredit').hidden = !ces;
   $('hTitle').textContent = m.name;
   $('warpRow').innerHTML = [1, 2, 5, 20, 60, 120].map((w, i) => `<button data-w="${w}" aria-pressed="${w === 1}" title="Key ${i + 1}">${w}×</button>`).join('');
@@ -1257,7 +1263,7 @@ function endFlight(res, note) {
   const rate = REPAIR[res] || (success && F.touch && F.touch.gearUp ? REPAIR.belly : 0); // reached the airport, but on the plane's belly
   const repair = rate ? charge(Math.max(25, s.cost * rate)) : 0;
   F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L });
-  const rec = { m: F.m.id, res, km: Math.round(st.dist / 1000), h: +(F.t / 3600).toFixed(2), fuel: Math.round(st.fuel / P.FUEL_KG_PER_L), used: Math.round(usedL), fuelBill, repair, b: describe(G.build), build: Object.assign({}, G.build), at: Date.now(), tr: thinLog(F.log, 30).map(p => [Math.round(p.d), Math.round(p.h), Math.round(p.v), Math.round(p.f)]) };
+  const rec = { m: F.m.id, res, km: Math.round(st.dist / 1000), h: +(F.t / 3600).toFixed(2), fuel: Math.round(st.fuel / P.FUEL_KG_PER_L), used: Math.round(usedL), fuelBill, repair, hail: F.wx && F.wx.hail > 0 ? F.wx.hail : 0, wx: F.wx ? F.wx.sky + '/' + departId : '', b: describe(G.build), build: Object.assign({}, G.build), at: Date.now(), tr: thinLog(F.log, 30).map(p => [Math.round(p.d), Math.round(p.h), Math.round(p.v), Math.round(p.f)]) };
   NET.logFlight(rec);
   G.flights.push(rec); if (G.flights.length > 60) G.flights.splice(0, G.flights.length - 60);
   let bonus = 0;
@@ -1282,7 +1288,7 @@ function showDebrief(res, note, bonus, rec) {
     stall: `Your angle of attack went past ${P.A_STALL}°, the wing stalled and lift collapsed. Lower the nose to recover, and keep speed above ${Math.round(s.vStall * 3.6)} km/h. More wing area lowers stall speed.`,
     crash: F.hill ? `Real terrain rises well above sea level: the Cobequid Hills, the Appalachians in Maine and Québec. Your altitude is measured from sea level, so keep an eye on "m above ground". The autopilot keeps you at least 300 m above the hills.` : `You hit the ground descending too fast. A gentle landing needs a slow sink rate and speed close to stall speed.`,
     hypoxia: `Above ${s.F.ceil} m the air has too little oxygen for an unpressurized cabin. Stay lower, or buy a body with oxygen or pressurization.`,
-    dark: `You flew for ${(F.t / 3600).toFixed(1)} h and the sun set. Average speed needed: ${Math.round(F.m.km / DAY_H)} km/h. A faster cruise or a more powerful engine would help, but watch the fuel.`,
+    dark: `You flew for ${(F.t / 3600).toFixed(1)} h. Pilots may only work about 15 hours in a day, so the flight had to stop. Average speed needed: ${Math.round(F.m.km / DAY_H)} km/h. A faster cruise or a more powerful engine would help, but watch the fuel.`,
     belly: `The wheels were still up, so the plane slid on its belly: you walked away, but the propeller and belly need repairs. Lower the gear (G) before landing.`,
     ditch: `Good ditching: with the wheels up the plane skimmed along the water, slowed down and floated, and a boat towed it in. Landing on water with the wheels down makes them dig in and flip the plane, so raising the gear was right.`,
     flip: `With the wheels down they dug into the water and flipped the plane onto its back. If you must land on water, raise the gear (G), slow down close to stall speed and touch down gently, into the wind.`,
@@ -1294,7 +1300,8 @@ function showDebrief(res, note, bonus, rec) {
     ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
     ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
-    <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
+    ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
+    <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
     <div class="charts" id="dbCharts"></div>
     ${success ? '' : '<p class="dim" style="margin:0;font-size:14px">Your plane is back in the hangar, undamaged.</p>'}
     <div class="row2"><button class="go" id="dbAgain">${success ? (F.m.hop ? 'Pick another flight' : 'Next mission') : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>`;
@@ -1543,6 +1550,7 @@ function finishRollout() {
 }
 function stepFlight(rdt) {
   const st = F.st, c = F.c, s = F.s; F.lastRdt = rdt;
+  wxStep();
   // inputs (real time)
   if (KEYS.w || KEYS.W) c.th = clamp(c.th + 0.6 * rdt, 0, 1);
   if (KEYS.s || KEYS.S) c.th = clamp(c.th - 0.6 * rdt, 0, 1);
@@ -1569,7 +1577,8 @@ function stepFlight(rdt) {
   // Turbulence: random up/down gusts and rolling bumps (real time, so time-warp flying stays calm).
   // Gusts are stronger near the ground; how much they push the plane depends on its design (wing loading, span).
   if (!st.onGround && !F.paused) {
-    const calm = F.warp > 5 ? 0 : P.WIND.turb, agl = st.h - F.gnd, sig = (agl < 1500 ? 0.6 : agl < 3500 ? 0.4 : 0.25) * calm;
+    const W = F.wx || {}, storm = W.in === 2 ? 4 : W.in ? 2.8 : W.near && W.near.d < 3000 ? 1.6 : 1; // thunderstorms are very rough inside and close by
+    const calm = F.warp > 5 ? 0 : P.WIND.turb * storm * (1 + 0.2 * (W.rain || 0)), agl = st.h - F.gnd, sig = (agl < 1500 ? 0.6 : agl < 3500 ? 0.4 : 0.25) * calm;
     const rn = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / 0.707; };
     F.gV += -F.gV / 1.6 * rdt + sig * Math.sqrt(2 * rdt / 1.6) * rn();
     F.gR += -F.gR / 1.0 * rdt + 0.06 * s.rollAg * calm * Math.sqrt(2 * rdt) * rn();
@@ -1596,7 +1605,7 @@ function stepFlight(rdt) {
       if (F.rolling) { F.rolling = null; F.touch = null; showWarn('blu', 'Touch-and-go: you are flying again.', 3); }
       else if (!F.airAt) { F.airAt = performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
     }
-    if (!st.onGround) F.airT = (F.airT || 0) + dt;
+    if (!st.onGround) { F.airT = (F.airT || 0) + dt; if (F.wx && F.wx.vz) st.h += F.wx.vz * dt; wxHail(dt); } // storm updrafts and downdrafts move the whole plane
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
     if (F.rolling && st.onGround && st.v < 1) { finishRollout(); break; }
     F.t += dt; F.maxH = Math.max(F.maxH, st.h);
@@ -1680,14 +1689,16 @@ function hud() {
   const dT = Math.hypot(st.x - t.x, st.y - t.y) / 1000;
   const total = F.m.km, flown = st.dist / 1000;
   $('prog').firstElementChild.style.width = (F.free ? 100 * F.ring / F.course.length : clamp(100 * flown / total, 0, 100)) + '%';
-  const clock = 6 + F.t / 3600, hh = Math.floor(clock), mm = Math.floor((clock - hh) * 60);
+  const clock = flightClock(), up = sunAlt(clock, planeLon()) > -1, sh = solarShift(planeLon()), W = F.wx || {};
+  const sunTxt = up ? 'sunset ' + hhmm(SUNSET - sh) : 'sunrise ' + hhmm(SUNRISE - sh);
+  const stormTxt = W.in ? '<span style="color:var(--bad)"><b>⛈ IN A THUNDERSTORM</b></span>' : W.near && W.near.d < 40000 ? `<span style="color:var(--sun)">⛈ storm ${Math.max(1, Math.round(W.near.d / 1000))} km</span>` : '';
   const fuelL = st.fuel / P.FUEL_KG_PER_L;
   const gs = st.gs || st.v * Math.cos(st.gam), ff = o.ff || 0;
   const rangeLeft = ff > 0 ? st.fuel / ff * gs / 1000 : 0;
-  $('hRow').innerHTML = `<span>${esc(t.name)}: <b>${Math.round(dT)} km</b></span><span>Range left: <b style="color:${rangeLeft < dT ? 'var(--bad)' : 'var(--ok)'}">${ff > 0 ? Math.round(rangeLeft) + ' km' : st.fuel > 0 ? '–' : 'glide ' + Math.round(Math.max(0, st.h - F.gnd) / 1000 * s.LDmax) + ' km'}</b></span><span>${windText(st)}</span><span>🕑 ${String(hh % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')} · sunset 21:00</span>${ghostHud()}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
+  $('hRow').innerHTML = `<span>${esc(t.name)}: <b>${Math.round(dT)} km</b></span><span>Range left: <b style="color:${rangeLeft < dT ? 'var(--bad)' : 'var(--ok)'}">${ff > 0 ? Math.round(rangeLeft) + ' km' : st.fuel > 0 ? '–' : 'glide ' + Math.round(Math.max(0, st.h - F.gnd) / 1000 * s.LDmax) + ' km'}</b></span><span>${windText(st)}</span><span>🕑 ${hhmm(clock)} · ${sunTxt}</span>${stormTxt}${ghostHud()}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   if (F.free) {
     const dm = Math.hypot(st.x - t.x, st.y - t.y, st.h - t.h), best = G.course && G.course.t;
-    $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>Course time: <b>${F.ringT0 === null ? '–' : fmtT(F.t - F.ringT0)}</b>${best ? ' · best ' + fmtT(best) : ''}</span><span>${windText(st)}</span>${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
+    $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>Course time: <b>${F.ringT0 === null ? '–' : fmtT(F.t - F.ringT0)}</b>${best ? ' · best ' + fmtT(best) : ''}</span><span>${windText(st)}</span><span>🕑 ${hhmm(clock)} · ${sunTxt}</span>${stormTxt}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   }
   const sp = getSpot(); if (sp) { const q = spotXY(sp), d = Math.hypot(st.x - q.x, st.y - q.y); $('hRow').insertAdjacentHTML('beforeend', `<span style="color:#ff9fd2">${esc(sp.name || 'My spot')}: <b>${d < 2000 ? Math.round(d / 10) * 10 + ' m' : Math.round(d / 1000) + ' km'}</b></span>`); }
   const kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0;
@@ -1758,6 +1769,12 @@ function radar() {
   ctx.fillStyle = '#062433'; ctx.fillRect(0, 0, Wd, Wd);
   const P2 = (x, y) => [c + (x - st.x) * k, c - (y - st.y) * k]; // north is up
   ctx.beginPath(); GEO.land.forEach(r => r.forEach(([lo, la], i) => { const [x, y] = toXY(lo, la); const [px, py] = P2(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); })); ctx.strokeStyle = '#1f7a5a'; ctx.lineWidth = 2; ctx.stroke();
+  if (F.wx) { // weather radar: green rain, yellow heavy rain, red thunderstorm cores
+    if (F.wx.sky === 'rain') { ctx.fillStyle = '#3fd36a26'; ctx.fillRect(0, 0, Wd, Wd); }
+    for (const cl of F.wx.cells) { if (cl.sf < 0.15) continue; const [px, py] = P2(cl.x, cl.y), R = cl.re * k * 1.4; if (R < 1.5 || px < -R || py < -R || px > Wd + R || py > Wd + R) continue;
+      const gr = ctx.createRadialGradient(px, py, 0, px, py, R); gr.addColorStop(0, '#ff2a2aee'); gr.addColorStop(0.35, '#ff2a2acc'); gr.addColorStop(0.5, '#ffd23fbb'); gr.addColorStop(0.75, '#3fd36a99'); gr.addColorStop(1, '#3fd36a00');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(px, py, R, 0, 7); ctx.fill(); }
+  }
   ctx.strokeStyle = '#ffffff22'; for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(c, c, (c - 6) * i / 3, 0, 7); ctx.stroke(); }
   ctx.beginPath(); F.m.legs.forEach((a, i) => { const [px, py] = P2(AIR[a].x, AIR[a].y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.strokeStyle = '#c2187f'; ctx.lineWidth = 3; ctx.stroke();
   ctx.font = '700 22px "Barlow Condensed", sans-serif';
@@ -1856,6 +1873,233 @@ function clearLabelSight(rt) {
   for (const i of want) if (!C.hidden.has(i)) { C.mesh.setMatrixAt(i, ZERO_M); changed = true; }
   C.hidden = want; if (changed) C.mesh.instanceMatrix.needsUpdate = true;
 }
+// ---------- Sky: time of day, rain and thunderstorms ----------
+// The game day is the longest day of the year. In Halifax the sun rises about 05:30 and sets about 21:00
+// (Atlantic Daylight Time); farther west it rises and sets later on the same clock (Toronto about an hour later).
+const SUNRISE = 5.5, SUNSET = 21, HFX_LON = -63.6, STORM_LIFE = 5400, DECK = 4000; // DECK: top of the rain clouds (m)
+const DEPARTS = [
+  { id: 'dawn', icon: '🌅', name: 'Before sunrise', h: 4.75, note: 'Take off in the dark and fly into the sunrise.' },
+  { id: 'day', icon: '☀️', name: 'Morning', h: 8, note: 'Plenty of daylight. A long mission may still land after dark.' },
+  { id: 'dusk', icon: '🌇', name: 'Sunset', h: 20.5, note: 'Golden light, then darkness: find the airport by its lights and glowing ring.' },
+  { id: 'night', icon: '🌙', name: 'Night', h: 22.5, note: 'Night flying: town lights, runway lights and the glowing rings show the way.' },
+];
+const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+let departId = lsGet('bf-depart', 'day'), freeSky = lsGet('bf-freesky', 'today');
+const departOf = () => DEPARTS.find(d => d.id === departId) || DEPARTS[1];
+const hhmm = h => { h = ((h % 24) + 24) % 24; const hh = Math.floor(h), mm = Math.floor((h - hh) * 60 + 1e-6); return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+const solarShift = lon => (lon - HFX_LON) / 15; // hours: the sun is later in the west
+// How high the sun is (degrees above the horizon), roughly, at 45° N in late June. Below 0 is night.
+function sunAlt(clock, lon) {
+  const h = (((clock + solarShift(lon === undefined ? HFX_LON : lon)) % 24) + 24) % 24;
+  if (h >= SUNRISE && h <= SUNSET) return 68 * Math.sin(Math.PI * (h - SUNRISE) / (SUNSET - SUNRISE));
+  const n = (h > SUNSET ? h - SUNSET : h + 24 - SUNSET) / (24 - SUNSET + SUNRISE);
+  return -22 * Math.sin(Math.PI * n);
+}
+const flightClock = () => (F && F.clock0 !== undefined ? F.clock0 : 6) + (F ? F.t : 0) / 3600;
+const planeLon = () => fromXY(F.st.x, F.st.y)[0];
+function todRow() {
+  const d = departOf();
+  return `<div class="maprow todrow"><span>Take off</span>${DEPARTS.map(x => `<button data-dep="${x.id}" aria-pressed="${x.id === d.id}">${x.icon} ${x.name} <small>${hhmm(x.h)}</small></button>`).join('')}<small>${esc(d.note)}</small></div>`;
+}
+function skyRow() {
+  const t = todayWeather().sky || 'clear';
+  return `<div class="maprow skyrow"><span>Weather</span>${[['today', "Today's: " + SKIES[t]], ['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Thunderstorms']].map(([k, n]) => `<button data-fsky="${k}" aria-pressed="${freeSky === k}">${esc(n)}</button>`).join('')}<small>Free fly costs nothing, so practise in any weather.</small></div>`;
+}
+// Storm cells for this flight: the same for everyone flying the same route on the same day.
+// They sit along the route (some right on it, so you have to fly around), never on top of an airport,
+// drift with the wind, and grow and die over about 90 minutes like real thunderstorms.
+function setupWx(m, free, a, force) {
+  const sky = force || (free && freeSky !== 'today' ? freeSky : (todayWeather().sky || 'clear'));
+  const rnd = seeded('cells' + localDate() + (free ? 'free' + a.id : m.id)), cells = [];
+  if (sky === 'storm') {
+    if (free) for (let i = 0; i < 6; i++) { const b = rnd() * 6.283, d = 16000 + rnd() * 45000; cells.push({ x0: a.x + Math.sin(b) * d, y0: a.y + Math.cos(b) * d }); }
+    else for (let i = 0; i + 1 < m.legs.length; i++) {
+      const A = AIR[m.legs[i]], B = AIR[m.legs[i + 1]], L = Math.hypot(B.x - A.x, B.y - A.y), ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+      const n = clamp(Math.round(L / 110000), 1, 7);
+      for (let j = 0; j < n; j++) { const f = (j + 0.25 + rnd() * 0.5) / n, off = (rnd() - 0.5) * 30000; cells.push({ x0: A.x + ux * L * f + uy * off, y0: A.y + uy * L * f - ux * off }); }
+    }
+    for (const c of cells) {
+      c.r = 3500 + rnd() * 3000; c.top = 9500 + rnd() * 2500; c.ph = rnd() * STORM_LIFE; c.next = 1 + rnd() * 6; c.flash = 0; c.sf = 0; c.x = c.x0; c.y = c.y0; c.re = 0;
+      for (const ap of Object.values(AIR)) { // keep 12 km of clear air around every airport
+        const d = Math.hypot(c.x0 - ap.x, c.y0 - ap.y), need = c.r + 12000 + 14000; // (it can drift up to ~14 km)
+        if (d < need) { if (d < 1) c.x0 += need; else { c.x0 = ap.x + (c.x0 - ap.x) * need / d; c.y0 = ap.y + (c.y0 - ap.y) * need / d; } }
+      }
+    }
+  }
+  F.wx = { sky, cells, rain: 0, in: 0, near: null, warned: new Set(), coreT: 0, hail: 0, lastIn: -1e9, sunUp: null, thunderNote: 0 };
+  F.clock0 = departOf().h;
+  buildStorms(); buildNightLights();
+}
+function wxRainAt(x, y, h) {
+  const W = F.wx; let k = W.sky === 'rain' ? 0.85 * clamp((DECK - h) / 600, 0, 1) : 0; // it rains below the cloud deck
+  for (const c of W.cells) { if (c.sf < 0.2) continue; const d = Math.hypot(x - c.x, y - c.y) - c.re; if (d < 9000) k = Math.max(k, (d < 0 ? 1 : 1 - d / 9000) * clamp((c.top - h) / 1500, 0, 1)); }
+  return k;
+}
+// Once per frame: move the storms, and work out rain, warnings and whether we are inside one.
+function wxStep() {
+  const W = F.wx; if (!W) return;
+  const st = F.st, v = P.windVec(3000);
+  W.near = null; W.in = 0;
+  for (const c of W.cells) {
+    const age = (F.t + c.ph) % STORM_LIFE, life = age / STORM_LIFE;
+    c.sf = clamp(Math.sin(Math.PI * life) * 1.7, 0, 1); c.re = c.r * c.sf;
+    c.x = c.x0 + v.e * 0.5 * (age - STORM_LIFE / 2); c.y = c.y0 + v.n * 0.5 * (age - STORM_LIFE / 2);
+    if (c.sf < 0.35) continue;
+    const d = Math.hypot(st.x - c.x, st.y - c.y) - c.re;
+    if (!W.near || d < W.near.d) W.near = { c, d };
+  }
+  W.rain = wxRainAt(st.x, st.y, st.h);
+  const n = W.near;
+  if (n && n.d < 0 && st.h < n.c.top) W.in = Math.hypot(st.x - n.c.x, st.y - n.c.y) < n.c.re * 0.55 ? 2 : 1;
+  if (W.in) {
+    if (!W.wasIn) { showWarn('red', 'Inside a thunderstorm! Violent bumps, updrafts and downdrafts' + (F.free ? '' : ' and maybe hail') + '. Turn out of it.', 5); if (F.warp > 1) { F.warp = 1; renderControls(); } }
+    W.lastIn = F.t;
+  } else if (n && n.d < 15000 && !st.onGround && !W.warned.has(n.c)) {
+    const brg = Math.atan2(n.c.x - st.x, n.c.y - st.y), off = Math.abs(((brg - st.psi + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+    if (off < 1.1) { W.warned.add(n.c); showWarn('amb', `Thunderstorm ahead, ${Math.max(1, Math.round(n.d / 1000))} km. Pilots stay about 20 km away: turn and fly around it${F.ap ? ' (the autopilot can\'t see storms)' : ''}.`, 8); if (F.warp > 2) { F.warp = 1; renderControls(); } }
+  }
+  W.wasIn = W.in;
+  W.vz = W.in === 2 ? -7 : W.in === 1 ? 5 : 0; // rain-cooled air sinks in the core; warm air rises around it
+  const up = sunAlt(flightClock(), planeLon()) > -1;
+  if (W.sunUp !== null && up !== W.sunUp) showWarn('blu', up ? 'Sunrise! The day is starting.' : 'The sun has set: night flying. Town lights, runway lights and the glowing rings show the way.', 6);
+  W.sunUp = up;
+}
+// Hail: a long time in the core of a storm dents the plane (missions only, once per flight)
+function wxHail(dt) {
+  const W = F.wx; if (!W || F.free || W.hail) return;
+  if (W.in === 2 && F.st.h > 1200) W.coreT += dt;
+  if (W.coreT > 8) { W.hail = charge(Math.max(40, F.s.cost * 0.06)) || -1; showWarn('red', `Hail! Ice stones are denting the wings${W.hail > 0 ? ': ' + money(W.hail) + ' repair bill' : ''}. Get out of the storm.`, 7); save(); }
+}
+// ----- 3D: storm towers, rain streaks, stars, night lights -----
+function buildStorms() {
+  if (W3.storms) { W3.scene.remove(W3.storms); W3.storms = null; }
+  if (!F.wx.cells.length) return;
+  const g = new T.Group(); let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // a cumulonimbus: a dark rain base, a billowing tower of puffs, and a flat anvil spreading at the top.
+  // Unit-wide in x/z (the group is scaled by the storm's radius), real metres in height.
+  const puff = (x, y, z, rx, ry) => { const g = new T.IcosahedronGeometry(1, 1); const p = g.attributes.position, sd = rnd() * 100; for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), h = Math.sin(X * 12.99 + Y * 78.23 + Z * 37.72 + sd) * 43758.5, f = 0.82 + 0.36 * (h - Math.floor(h)); p.setXYZ(i, X * f, Y * f, Z * f); } g.scale(rx, ry, rx * (0.85 + rnd() * 0.3)); g.translate(x, y, z); return g; };
+  const base = [], top = [];
+  for (let i = 0; i < 4; i++) base.push(puff((rnd() - 0.5) * 0.5, 1500 + rnd() * 500, (rnd() - 0.5) * 0.5, 0.55 + rnd() * 0.2, 700));
+  for (let k = 0; k < 7; k++) { const y = 2700 + k * 1050, w = 0.6 - k * 0.035; for (let i = 0; i < 3; i++) top.push(puff((rnd() - 0.5) * 0.4, y + rnd() * 500, (rnd() - 0.5) * 0.4, w * (0.65 + rnd() * 0.35), 1500 + rnd() * 600)); }
+  top.push(puff(0.15, 10200, 0, 1.7, 650), puff(-0.3, 10000, 0.2, 1.3, 550), puff(0.7, 9900, -0.2, 1.0, 450)); // the anvil
+  const baseG = M.mergeGeos(base), topG = M.mergeGeos(top);
+  const shaft = new T.CylinderGeometry(0.5, 0.6, 1400, 10, 1, true).translate(0, 700, 0);
+  const shaftM = new T.MeshBasicMaterial({ color: 0x4a5462, transparent: true, opacity: 0.45, depthWrite: false, side: T.DoubleSide });
+  for (const c of F.wx.cells) {
+    const m = new T.MeshPhongMaterial({ color: 0xc4cad2, flatShading: true, shininess: 0, emissive: 0x000000 }), mb = new T.MeshPhongMaterial({ color: 0x5b6470, flatShading: true, shininess: 0, emissive: 0x000000 });
+    const cg = new T.Group(); cg.add(new T.Mesh(topG, m), new T.Mesh(baseG, mb), new T.Mesh(shaft, shaftM));
+    const pts = []; let x = (rnd() - 0.5) * 0.5, z = (rnd() - 0.5) * 0.5; for (let i = 0; i <= 8; i++) { pts.push(new T.Vector3(x, 1500 * (1 - i / 8), z)); x += (rnd() - 0.5) * 0.25; z += (rnd() - 0.5) * 0.25; }
+    const bolt = new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: 0xf4f0ff, fog: false })); bolt.visible = false; cg.add(bolt);
+    c.mesh = cg; c.mats = [m, mb]; c.bolt = bolt; g.add(cg);
+  }
+  W3.storms = g; W3.scene.add(g);
+}
+function buildNightLights() {
+  if (W3.nightLights) W3.scene.remove(W3.nightLights);
+  const ces = F.ces, g = new T.Group(); let seed = 77; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const town = [], run = [];
+  for (const [nm, lo, la, sz] of TOWNS) { const [x, y] = toXY(lo, la), n = 90 * sz * sz + 50, R = 1600 * sz; for (let i = 0; i < n; i++) { const r = R * Math.sqrt(rnd()), b = rnd() * 6.283; town.push(x + Math.sin(b) * r, ces ? 40 : 6, -(y + Math.cos(b) * r)); } }
+  for (const a of Object.values(AIR)) {
+    const fx = Math.sin(a.rw), fy = Math.cos(a.rw), rx = Math.cos(a.rw), ry = -Math.sin(a.rw), h = (ces ? a.elev || 0 : 0) + 3;
+    for (let u = -1400; u <= 1400; u += 140) for (const w of [-36, 36]) run.push(a.x + fx * u + rx * w, h, -(a.y + fy * u + ry * w));
+    for (let u = 0; u < 6; u++) { const k = 1500 + u * 90; for (const s of [-1, 1]) run.push(a.x + fx * k * s, h, -(a.y + fy * k * s)); } // approach lights off both ends
+  }
+  const pts = (arr, col, size) => { const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(arr, 3)); const p = new T.Points(geo, new T.PointsMaterial({ color: col, size, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); p.frustumCulled = false; return p; };
+  const tp = pts(town, 0xffc977, 3), rp = pts(run, 0xfff4c0, 4.5); g.add(tp, rp); g.userData.mats = [tp.material, rp.material];
+  W3.nightLights = g; W3.scene.add(g);
+  if (!W3.stars) {
+    const s = []; seed = 5;
+    for (let i = 0; i < 1100; i++) { const u = rnd() * 2 - 1, b = rnd() * 6.283, y = Math.abs(u) * 0.95 + 0.03, r = Math.sqrt(1 - y * y); s.push(Math.cos(b) * r * 400000, y * 400000, Math.sin(b) * r * 400000); }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(s, 3));
+    W3.stars = new T.Points(geo, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    W3.stars.frustumCulled = false; W3.sky.add(W3.stars);
+  }
+  if (!W3.deck) { // rain days: a solid layer of cloud you can climb out of into the sunshine
+    W3.deck = new T.Mesh(new T.PlaneGeometry(900000, 900000), new T.MeshBasicMaterial({ color: 0xc8ced4, side: T.DoubleSide }));
+    W3.deck.rotation.x = -Math.PI / 2; W3.deck.frustumCulled = false; W3.deck.visible = false; W3.scene.add(W3.deck);
+  }
+  if (!W3.rain) {
+    const N = 1600, pos = new Float32Array(N * 6), base = new Float32Array(N * 3);
+    for (let i = 0; i < N * 3; i++) base[i] = (Math.random() * 2 - 1) * 70;
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    W3.rain = new T.LineSegments(geo, new T.LineBasicMaterial({ color: 0xc4d2e2, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    W3.rain.frustumCulled = false; W3.rain.userData.base = base; W3.rain.visible = false; W3.scene.add(W3.rain);
+  }
+}
+// rain streaks in a 140 m box that travels with the camera; they stream past faster the faster you fly
+function drawRain(k, rdt) {
+  const R = W3.rain; if (!R) return;
+  R.visible = k > 0.02; if (!R.visible) return;
+  const st = F.st, b = R.userData.base, pos = R.geometry.attributes.position.array, N = b.length / 3;
+  const vx = -(st.gx || 0), vy = -9 - st.v * Math.sin(st.gam), vz = (st.gy || 0); // air (and rain) relative to the plane, in Three.js axes
+  const sp = Math.hypot(vx, vy, vz), L = clamp(sp * 0.05, 1.5, 7), ux = vx / sp * L, uy = vy / sp * L, uz = vz / sp * L;
+  const n = Math.floor(N * clamp(k, 0.15, 1)), wrap = v => v > 70 ? v - 140 : v < -70 ? v + 140 : v;
+  for (let i = 0; i < N; i++) {
+    const j = i * 3; b[j] = wrap(b[j] + vx * rdt); b[j + 1] = wrap(b[j + 1] + vy * rdt); b[j + 2] = wrap(b[j + 2] + vz * rdt);
+    const o = i * 6;
+    if (i >= n) { pos[o] = pos[o + 3] = 1e6; pos[o + 1] = pos[o + 4] = pos[o + 2] = pos[o + 5] = 0; continue; }
+    pos[o] = b[j]; pos[o + 1] = b[j + 1]; pos[o + 2] = b[j + 2]; pos[o + 3] = b[j] + ux; pos[o + 4] = b[j + 1] + uy; pos[o + 5] = b[j + 2] + uz;
+  }
+  R.geometry.attributes.position.needsUpdate = true;
+  R.position.copy(W3.cam.position); R.material.opacity = 0.25 + 0.35 * k;
+}
+const _c = (h) => new T.Color(h);
+// Sky colour, sunlight, fog, stars, lights, storms and rain for this moment of the flight
+function drawSky(rt) {
+  const W = F.wx || { sky: 'clear', cells: [], rain: 0 }, rdt = F.lastRdt || 0.016, st = F.st;
+  const clock = flightClock(), alt = sunAlt(clock, planeLon()), dayK = clamp((alt + 4) / 12, 0, 1);
+  const above = st.h > DECK;
+  const ov = clamp((W.sky === 'rain' ? (above ? 0.05 : 0.75) : W.sky === 'storm' ? 0.2 : 0) + W.rain * 0.5, 0, 0.95); // overcast
+  if (W3.deck) { W3.deck.visible = W.sky === 'rain'; if (W3.deck.visible) { W3.deck.position.set(W3.cam.position.x, DECK, W3.cam.position.z); W3.deck.material.color.setHex(above ? 0xe6eaee : 0x8a939c).multiplyScalar(0.12 + 0.88 * dayK); } }
+  const gold = clamp(1 - Math.abs(alt - 2) / 9, 0, 1) * (1 - ov * 0.8);
+  const grey = _c(0x7d8791).multiplyScalar(0.12 + 0.88 * dayK);
+  const topC = _c(0x060b20).lerp(_c(0x2f7fd6), dayK).lerp(_c(0x3b3270), gold * 0.4).lerp(grey, ov * 0.85);
+  const midC = _c(0x0c1533).lerp(_c(0x8fd0f5), dayK).lerp(_c(0xff8a5c), gold * 0.85).lerp(grey, ov * 0.85);
+  const botC = _c(0x121a34).lerp(_c(0xd8f0fb), dayK).lerp(_c(0xffc08a), gold * 0.8).lerp(grey, ov * 0.85);
+  const key = topC.getHexString() + midC.getHexString() + botC.getHexString();
+  if (W3.skyKey !== key) { W3.sky.userData.paint(topC, midC, botC); W3.scene.fog.color.copy(botC); W3.skyKey = key; }
+  // lightning: flashes in grown-up storms, and thunder that arrives later the farther away it is
+  let flash = 0;
+  for (const c of W.cells) {
+    if (!c.mesh) continue;
+    c.mesh.visible = c.sf > 0.02; c.mesh.position.set(c.x, 0, -c.y); c.mesh.scale.set(Math.max(c.re, 1), Math.max(c.sf, 0.01), Math.max(c.re, 1));
+    c.flash = Math.max(0, c.flash - rdt);
+    if (c.sf > 0.6 && (c.next -= rdt) <= 0) {
+      c.next = 3 + Math.random() * 9; c.flash = 0.2;
+      const dkm = Math.hypot(st.x - c.x, st.y - c.y, st.h - 4000) / 1000;
+      if (dkm < 60) SND.thunder(dkm);
+      if (dkm < 25 && performance.now() - W.thunderNote > 25000) {
+        W.thunderNote = performance.now(); const secs = Math.max(1, Math.round(dkm * 1000 / 340));
+        setTimeout(() => { if (F && F.live && F.wx === W) showWarn('amb', `⚡ Thunder ${secs} s after the flash: that storm is about ${Math.max(1, Math.round(dkm))} km away. (Sound travels about 1 km every 3 seconds.)`, 7); }, secs * 1000);
+      }
+    }
+    const on = c.flash > 0 && (c.flash > 0.13 || c.flash < 0.07); // a double flicker
+    c.bolt.visible = on;
+    c.mats[0].emissive.setScalar(on ? 0.85 : 0.22 * dayK); c.mats[0].color.setHex(0xc4cad2).multiplyScalar(0.2 + 0.8 * dayK);
+    c.mats[1].emissive.setScalar(on ? 0.6 : 0.03 * dayK); c.mats[1].color.setHex(0x5b6470).multiplyScalar(0.25 + 0.75 * dayK);
+    c.mesh.children[2].material.color.setHex(0x4a5462).multiplyScalar(0.2 + 0.8 * dayK);
+    if (on) flash = Math.max(flash, clamp(1 - Math.hypot(st.x - c.x, st.y - c.y) / 40000, 0, 1));
+  }
+  W3.hemi.intensity = 0.2 + 0.43 * dayK * (1 - 0.35 * ov) + flash * 0.9;
+  W3.hemi.color.set(0x8796c4).lerp(_c(0xe8f6ff), dayK);
+  W3.sun.intensity = 0.04 + 0.55 * dayK * (1 - 0.6 * ov);
+  W3.sun.color.set(dayK < 0.05 ? 0x9fb4ff : gold > 0.3 ? 0xffa868 : 0xfff4e0);
+  const ang = Math.PI * clamp((clock + solarShift(planeLon()) - SUNRISE) / (SUNSET - SUNRISE), 0, 1), ar = Math.max(alt, 8) * Math.PI / 180;
+  W3.sun.position.set(Math.cos(ang) * Math.cos(ar), Math.sin(ar), 0.45 * Math.sin(ang) * Math.cos(ar));
+  // fog closes in with rain
+  const far = 320000 / (1 + 26 * W.rain); W3.scene.fog.far = far; W3.scene.fog.near = Math.min(40000, far * 0.03);
+  // clouds go grey in rain and dark at night
+  if (W3.clouds) { const cm = W3.clouds.mesh.material; cm.color.set(0xffffff).lerp(_c(0x8a939e), ov * 0.8).multiplyScalar(0.25 + 0.75 * dayK); cm.emissive.set(0x556070).multiplyScalar(0.15 + 0.85 * dayK); }
+  const nightK = clamp((2 - alt) / 8, 0, 1) * (0.6 + 0.4 * (1 - ov));
+  if (W3.stars) W3.stars.material.opacity = nightK * (1 - ov);
+  if (W3.nightLights) for (const m of W3.nightLights.userData.mats) m.opacity = clamp((3 - alt) / 6, 0, 1) * (1 - 0.75 * W.rain);
+  drawRain(W.rain, rdt);
+  // satellite map: Cesium lights the land by the real sun; add the rain's grey and a touch of night blue on top
+  const tint = $('wxTint');
+  if (tint) { const a = F.ces ? Math.max(ov * 0.4, flash * 0.3) : 0, k2 = (a * 100 | 0) + ':' + (flash > 0); if (tint.dataset.k !== k2) { tint.dataset.k = k2; tint.style.background = a ? (flash > 0 ? `rgba(235,235,255,${a})` : `rgba(70,78,88,${a})`) : 'transparent'; } }
+  if (F.ces && TER.weather) TER.weather(W.rain);
+}
 function draw3D(rt) {
   clearLabelSight(rt);
   if (W3.zones) for (const z of W3.zones) { const k = z.userData.dest ? 0.5 + 0.5 * Math.sin(rt * 3) : 0; z.userData.edge.material.opacity = 0.65 + 0.35 * k; z.userData.fill.material.opacity = (z.userData.dest ? 0.14 : 0.08) + 0.08 * k;
@@ -1899,12 +2143,7 @@ function draw3D(rt) {
   else { const d = (W3.camMode === 1 ? 30 : 0) * (1 - orbit); W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
   W3.beacons.forEach(b => b.userData.ring && (b.userData.ring.rotation.z = rt * 0.6));
   updateSpot(rt);
-  // sky and light by clock: sunset after 19:00
-  const clock = 6 + F.t / 3600, dusk = clamp((clock - 19) / 2, 0, 1), dawn = clamp((7 - clock), 0, 1) * 0.25, dim = Math.max(dusk, dawn);
-  const topC = new T.Color(0x2f7fd6).lerp(new T.Color(0x1a1846), dim), midC = new T.Color(0x8fd0f5).lerp(new T.Color(0xff8a5c), dim), botC = new T.Color(0xd8f0fb).lerp(new T.Color(0xffc08a), dim);
-  const key = topC.getHex() + ':' + midC.getHex();
-  if (W3.skyKey !== key) { W3.sky.userData.paint(topC, midC, botC); W3.scene.fog.color.copy(botC); W3.skyKey = key; }
-  W3.hemi.intensity = 0.62 - dim * 0.25; W3.sun.color.setHex(dim > 0.3 ? 0xffb080 : 0xfff4e0);
+  drawSky(rt);
   W3.sky.position.copy(W3.cam.position);
   // classmates' planes: exaggerate their size with distance so they read on the horizon
   const seen = new Set();
@@ -2063,7 +2302,7 @@ $('sndBtn').onclick = () => { SND.setMuted(!SND.muted); sndBtn(); }; sndBtn();
 function flightSound(rdt) {
   if (!F || !F.live || F.paused || F.evOpen || !$('fly').classList.contains('on') || $('pauseMenu').classList.contains('on')) return SND.update(null);
   const near = P.A_STALL - 2, a = F.c.aoa;
-  SND.update({ th: F.c.th, v: F.st.v, jet: F.s.E && F.s.E.kind === 'jet', running: F.st.fuel > 0, stall: F.last && F.last.stalled ? 1 : !F.st.onGround && a > near ? 0.5 : 0, dt: rdt });
+  SND.update({ th: F.c.th, v: F.st.v, jet: F.s.E && F.s.E.kind === 'jet', running: F.st.fuel > 0, rain: F.wx ? F.wx.rain : 0, stall: F.last && F.last.stalled ? 1 : !F.st.onGround && a > near ? 0.5 : 0, dt: rdt });
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -2076,8 +2315,8 @@ function frame(now) {
     if (!F.live) return;
     const asp = sizeTo($('fly')); W3.cam.aspect = asp; W3.cam.updateProjectionMatrix();
     draw3D(now / 1000); adi();
-    if (F.ces) { W3.cam.updateMatrixWorld(); const [lo, la] = fromXY(F.st.x, F.st.y); TER.sync(W3.cam, lo, la, F.st.x, -F.st.y, F.t); TER.render(); }
-    W3.fgHemi.intensity = W3.hemi.intensity; W3.fgSun.color.copy(W3.sun.color);
+    if (F.ces) { W3.cam.updateMatrixWorld(); const [lo, la] = fromXY(F.st.x, F.st.y); TER.sync(W3.cam, lo, la, F.st.x, -F.st.y, (F.clock0 - 6) * 3600 + F.t); TER.render(); }
+    W3.fgHemi.intensity = Math.max(0.32, W3.hemi.intensity); W3.fgSun.color.copy(W3.sun.color); W3.fgSun.intensity = Math.max(0.12, W3.sun.intensity); W3.fgSun.position.copy(W3.sun.position);
     W3.fgCam.position.copy(W3.cam.position); W3.fgCam.quaternion.copy(W3.cam.quaternion); W3.fgCam.aspect = W3.cam.aspect; W3.fgCam.updateProjectionMatrix();
     r.autoClear = false; r.clear(); r.render(W3.scene, W3.cam); r.clearDepth(); r.render(W3.fg, W3.fgCam); r.autoClear = true;
     if ((hudT += rdt) > 0.1) { hudT = 0; hud(); }
@@ -2111,6 +2350,7 @@ function renderTeach() {
   <div class="tsg"${wx.mode === 'set' ? '' : ' hidden'}>
     <label>Wind from <select id="wxFrom">${COMPASS.map((c, i) => opt(i * 45, c, Math.round((+wx.from || 0) / 45) * 45 % 360)).join('')}</select></label>
     <label>Speed near the ground <input type="range" id="wxKmh" min="0" max="80" step="5" value="${+wx.kmh || 0}"><output>${+wx.kmh || 0} km/h</output></label>
+    <label>Sky <select id="wxSky">${opt('clear', 'Clear', wx.sky || 'clear')}${opt('rain', 'Rain and low cloud', wx.sky)}${opt('storm', 'Thunderstorms', wx.sky)}</select></label>
     <label>Air <select id="wxTurb">${opt(0.4, 'Calm', wx.turb)}${opt(1, 'Normal bumps', wx.turb)}${opt(1.7, 'Rough and gusty', wx.turb)}</select></label>
     <label>Note for students <input id="wxNote" maxlength="90" value="${esc(wx.note || '')}" placeholder="e.g. Storm day: plan for a strong headwind"></label>
   </div>
@@ -2135,7 +2375,7 @@ $('teachBox').addEventListener('change', e => {
   const t = e.target;
   if (t.name === 'wxm') tsChange(d => { d.wx = Object.assign({ from: 270, kmh: 20, turb: 1, note: '' }, d.wx || {}, { mode: t.value }); });
   else if (t.name === 'chm') tsChange(d => { d.ch = t.value === 'set' ? (Array.isArray(d.ch) ? d.ch : []) : null; if (!d.ch) delete d.ch; });
-  else if (['wxFrom', 'wxTurb', 'wxNote'].includes(t.id)) tsChange(d => { d.wx = d.wx || { mode: 'set' }; d.wx[{ wxFrom: 'from', wxTurb: 'turb', wxNote: 'note' }[t.id]] = t.id === 'wxNote' ? t.value.slice(0, 90) : +t.value; });
+  else if (['wxFrom', 'wxTurb', 'wxNote', 'wxSky'].includes(t.id)) tsChange(d => { d.wx = d.wx || { mode: 'set' }; d.wx[{ wxFrom: 'from', wxTurb: 'turb', wxNote: 'note', wxSky: 'sky' }[t.id]] = t.id === 'wxNote' ? t.value.slice(0, 90) : t.id === 'wxSky' ? t.value : +t.value; });
 });
 $('teachBox').addEventListener('input', e => { if (e.target.id === 'wxKmh') { e.target.nextElementSibling.textContent = e.target.value + ' km/h'; tsDraft.wx = tsDraft.wx || { mode: 'set' }; tsDraft.wx.kmh = +e.target.value; tsDirty = true; $('tsSave').disabled = false; $('tsMsg').textContent = 'Not saved yet.'; } });
 $('teachBox').addEventListener('click', async e => {
@@ -2300,7 +2540,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, endFlight, startFlight, target: () => target() };
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }

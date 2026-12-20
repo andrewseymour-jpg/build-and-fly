@@ -78,8 +78,11 @@ How it behaves:
 ## Weather, challenges and the teacher panel
 
 - **Weather of the day.** Each day has its own wind (mostly westerlies, sometimes calm, easterly or gusty), the same for everyone in the class. Students see it on the Missions screen, with what it means for the trip to Toronto. Windsocks and wind turbines in the game point and spin with it.
+- **Rain and thunderstorms.** Some days bring rain or thunderstorms (the teacher can also pick the sky). In rain, cloud closes in, visibility drops, the radar shows green, and a solid layer of cloud tops out at 4,000 m: planes that can breathe up there can climb out into the sunshine. On a thunderstorm day, towering storm clouds sit along each route, never within about 26 km of an airport. They drift with the wind and grow and die over about 90 minutes, like real ones. The radar shows them in green, yellow and red. Flying close gives a warning ("pilots stay about 20 km away") and slows time warp. Inside, the bumps are violent and the air rises and sinks hard. Staying in the red core for a while brings a one-time hail repair bill (missions only). Lightning flashes, and the thunder arrives later the farther away the storm is (sound travels about 1 km every 3 seconds), so students can count the seconds to find the distance.
+- **Time of day.** On the Missions and Free fly tabs, students pick a take-off time: before sunrise (04:45), morning (08:00), sunset (20:30) or night (22:30). It is the longest day of the year: in Halifax the sun rises about 05:30 and sets about 21:00, and about an hour later on the clock in Toronto. At night the sky is dark with stars, and town lights, runway lights, airport labels and the glowing landing rings show the way. Sunrise and sunset paint the sky orange. Missions no longer end at sunset; instead a flight must finish within a 15-hour working day. On the satellite map, Cesium lights the land by the real sun.
+- **Free fly weather.** Free fly can use today's weather or any sky (clear, rain, thunderstorms) for practice, since it costs nothing.
 - **Design challenges.** Two new ones rotate in automatically every Monday, such as "Longest range costing $3,000 or less" or "Fastest plane with the Pod body". Saved planes that fit the rules enter automatically, and the Hangar shows where the current design would rank.
-- **Teacher panel** (Class tab, teachers only): set the weather yourself (direction, speed, how bumpy, and a note) or leave it automatic, and write your own challenges (rank by any record, limit the budget, body or engine). Press "Save for the class". Students see the change within a minute.
+- **Teacher panel** (Class tab, teachers only): set the weather yourself (direction, speed, how bumpy, the sky, and a note) or leave it automatic, and write your own challenges (rank by any record, limit the budget, body or engine). Press "Save for the class". Students see the change within a minute.
 - With Supabase, run `supabase/schema.sql` again after updating: it adds the `class_settings` table that holds these settings.
 
 ## Compare designs and flight graphs
@@ -163,6 +166,6 @@ The Supabase free tier allows roughly 100 Realtime messages per second for the w
 
 ## Tuning
 
-- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
+- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, weather types in `WX_TYPES`, take-off times in `DEPARTS`, storm life and the cloud-deck height in `STORM_LIFE` and `DECK`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
 - Parts are in `js/physics.js`.
 - Questions are in `js/questions.js`. The correct answer is always listed first; the game shuffles the choices.

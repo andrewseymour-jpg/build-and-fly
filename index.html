@@ -181,6 +181,8 @@ body:has(#fly.on) #guide{display:none}
 .maprow button{min-height:36px;padding:4px 14px;border-radius:8px;border:2px solid transparent;background:#0b3d57;color:#fff;font:600 15px Barlow,sans-serif;cursor:pointer}
 .maprow button[aria-pressed="true"]{border-color:var(--sun);color:var(--sun)}
 .maprow small{flex-basis:100%;color:#cfe3ee}
+.maprow button small{flex-basis:auto;color:inherit;opacity:.75;margin-left:4px}
+#wxTint{position:absolute;inset:0;z-index:0;pointer-events:none}
 #spotMap{position:fixed;inset:0;z-index:80;background:#03141ee6;display:grid;place-items:center}
 #spotMap[hidden]{display:none}
 .smBox{width:min(1100px,96vw);height:min(760px,94vh);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;background:var(--panel);border-radius:14px;padding:12px}
@@ -389,7 +391,7 @@ body:has(#fly.on) #guide{display:none}
 </section>
 
 <div id="fly">
-  <div id="cesium" hidden></div><div id="cesCredit" hidden></div>
+  <div id="cesium" hidden></div><div id="wxTint"></div><div id="cesCredit" hidden></div>
   <div class="hud glass" id="hTop"><div class="title" id="hTitle"></div><div id="prog"><i></i></div><div class="row" id="hRow"></div></div>
   <div class="hud glass" id="radarBox"><canvas id="radar" width="376" height="376"></canvas><div class="row"><span id="rRange">200 km</span><button id="rZoom">Zoom</button></div><div id="rPeers" style="font-family:Barlow;font-size:13px"></div></div>
   <div class="hud glass" id="inst">
@@ -486,15 +488,15 @@ body:has(#fly.on) #guide{display:none}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20q"></script>
-<script src="js/net.js?v=2026-12-20q"></script>
-<script src="js/terrain.js?v=2026-12-20q"></script>
-<script src="js/geo.js?v=2026-12-20q"></script>
-<script src="js/physics.js?v=2026-12-20q"></script>
-<script src="js/questions.js?v=2026-12-20q"></script>
-<script src="js/models.js?v=2026-12-20q"></script>
-<script src="js/sound.js?v=2026-12-20q"></script>
-<script src="js/tunnel.js?v=2026-12-20q"></script>
-<script src="js/main.js?v=2026-12-20q"></script>
+<script src="js/config.js?v=2026-12-20r"></script>
+<script src="js/net.js?v=2026-12-20r"></script>
+<script src="js/terrain.js?v=2026-12-20r"></script>
+<script src="js/geo.js?v=2026-12-20r"></script>
+<script src="js/physics.js?v=2026-12-20r"></script>
+<script src="js/questions.js?v=2026-12-20r"></script>
+<script src="js/models.js?v=2026-12-20r"></script>
+<script src="js/sound.js?v=2026-12-20r"></script>
+<script src="js/tunnel.js?v=2026-12-20r"></script>
+<script src="js/main.js?v=2026-12-20r"></script>
 </body>
 </html>
