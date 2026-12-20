@@ -112,7 +112,8 @@ globalThis.makeTunnel = function (deps) {
   const H = 10, NT = 1300, hist = new Float32Array(N * H * 3), hpr = new Float32Array(N * H), hn = new Uint8Array(N), isRake = new Uint8Array(N), tb = new Float32Array(N);
   const rib = new Float32Array(N * H * 2 * 3), ribC = new Float32Array(N * H * 2 * 4);
   let lines, ribbons, rake, pmap, recAcc = 0, pmT = 0;
-  const TRAILS_KEY = 'ept-tn-trails';
+  const TRAILS_KEY = 'ept-tn-trails', FORCES_KEY = 'ept-tn-forces';
+  let showForces = (() => { try { return localStorage.getItem(FORCES_KEY) !== 'off'; } catch (e) { return true; } })();
   let trails = (() => { try { return localStorage.getItem(TRAILS_KEY) !== 'off'; } catch (e) { return true; } })();
   // pressure → colour: t > 0 low pressure (fast air, blue), t < 0 high pressure (slowed air, red)
   const pcol = (t, o, k) => { if (t > 0) { o[k] = 0.85 - 0.7 * t; o[k + 1] = 0.92 - 0.5 * t; o[k + 2] = 1; } else { o[k] = 1; o[k + 1] = 0.92 + 0.62 * t; o[k + 2] = 0.92 + 0.72 * t; } };
@@ -579,6 +580,8 @@ globalThis.makeTunnel = function (deps) {
     });
     const rx = document.getElementById('tnRakeX');
     if (rx) { rx.min = -RAKE_MAX; rx.max = RAKE_MAX; rx.step = 0.01; rx.value = S.rakeF; rx.addEventListener('input', () => setRake(+rx.value, true)); }
+    const fg = document.getElementById('tnForces');
+    if (fg) { fg.checked = showForces; fg.addEventListener('change', () => { showForces = fg.checked; try { localStorage.setItem(FORCES_KEY, showForces ? 'on' : 'off'); } catch (e) {} }); }
     const tg = document.getElementById('tnTrails');
     if (tg) { tg.checked = trails; tg.addEventListener('change', () => { trails = tg.checked; try { localStorage.setItem(TRAILS_KEY, trails ? 'on' : 'off'); } catch (e) {} }); }
     els.info.addEventListener('click', e => { if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]); });
@@ -609,7 +612,7 @@ globalThis.makeTunnel = function (deps) {
     const cg = new T.Vector3(0, geo.wingY, geo.wingZ).applyMatrix4(rig.matrixWorld), sz = v => clamp(3.2 * v / F.W, 0.3, 8);
     const upB = new T.Vector3(0, 1, 0).applyQuaternion(rig.quaternion); upB.z = 0; if (upB.lengthSq() < 1e-4) upB.set(0, 1, 0); upB.normalize();
     const fwd = new T.Vector3(0, 0, -1).applyQuaternion(rig.quaternion);
-    const show = S.sel !== 'pressure';
+    const show = showForces && S.sel !== 'pressure';
     pointArrow(arrows.L, cg, upB, sz(Math.max(0, F.L))); pointArrow(arrows.W, cg, new T.Vector3(0, -1, 0), sz(F.W));
     const nose = new T.Vector3(0, 0, geo.noseZ - 0.3).applyMatrix4(rig.matrixWorld), tailP = new T.Vector3(0, 0, geo.L / 2).applyMatrix4(rig.matrixWorld);
     pointArrow(arrows.T, nose, fwd, sz(F.T)); pointArrow(arrows.D, tailP, new T.Vector3(0, 0, 1), sz(F.D));

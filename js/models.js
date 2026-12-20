@@ -18,23 +18,42 @@
     { id: 'black', name: 'Night', main: 0x2b2f36, accent: 0xff4f6d },
   ];
 
-  // Flat trapezoid panel (wing, tailplane) in the XZ plane, thickness t, swept back by `sweep` metres at the tip.
+  // Wing or tailplane panel: a low-poly airfoil (rounded "teardrop" leading edge, thickest about a third of the way back,
+  // thin trailing edge) lofted from root to tip. In the XZ plane, thickness t, swept back by `sweep` metres at the tip.
+  // The airfoil as [fraction of chord from the leading edge, height as a fraction of t]: top surface, then bottom.
+  const AF_U = [[1, 0.04], [0.75, 0.3], [0.5, 0.5], [0.3, 0.57], [0.16, 0.54], [0.07, 0.43], [0.02, 0.27], [0, 0.04]];
+  const AF_L = [[0.02, -0.17], [0.07, -0.26], [0.16, -0.31], [0.3, -0.31], [0.5, -0.25], [0.75, -0.14], [1, -0.02]];
+  const AF = AF_U.concat(AF_L);
+  function airfoilLoft(span, rootC, tipC, sweep, t, side, f0, f1, grow) {
+    const sec = f => {
+      const c = rootC + (tipC - rootC) * f, le = -rootC / 2 + (-tipC / 2 + sweep + rootC / 2) * f;
+      const T = t * 1.3 * (0.6 + 0.4 * c / rootC) * grow, x = side * f * span / 2;
+      return { x, pts: AF.map(([u, v]) => [x, v * T, le + u * c * grow - (grow - 1) * c / 2]), mid: [x, 0.1 * T, le + 0.35 * c] };
+    };
+    const a = sec(f0), b = sec(f1), pos = [];
+    const tri = (p, q, r, out) => { // keep every face pointing outwards
+      const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (nx * out[0] + ny * out[1] + nz * out[2] < 0) [q, r] = [r, q];
+      pos.push(...p, ...q, ...r);
+    };
+    const n = AF.length;
+    for (let k = 0; k < n; k++) {
+      const k2 = (k + 1) % n, p0 = a.pts[k], p1 = a.pts[k2], q0 = b.pts[k], q1 = b.pts[k2];
+      const cx = (p0[0] + p1[0] + q0[0] + q1[0]) / 4, cy = (p0[1] + p1[1] + q0[1] + q1[1]) / 4, cz = (p0[2] + p1[2] + q0[2] + q1[2]) / 4;
+      const m = [(a.mid[0] + b.mid[0]) / 2, (a.mid[1] + b.mid[1]) / 2, (a.mid[2] + b.mid[2]) / 2], out = [0, cy - m[1], cz - m[2]];
+      tri(p0, p1, q1, out); tri(p0, q1, q0, out);
+    }
+    for (const [s0, dir] of [[a, -side], [b, side]]) for (let k = 1; k < n - 1; k++) tri(s0.pts[0], s0.pts[k], s0.pts[k + 1], [dir, 0, 0]); // end caps
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+    return geo;
+  }
   function panel(span, rootC, tipC, sweep, t, m1, m2) {
     const g = new T.Group();
-    const half = (side) => {
-      const sh = new T.Shape();
-      sh.moveTo(0, -rootC / 2); sh.lineTo(side * span / 2, -tipC / 2 + sweep);
-      sh.lineTo(side * span / 2, tipC / 2 + sweep); sh.lineTo(0, rootC / 2); sh.lineTo(0, -rootC / 2);
-      const geo = new T.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
-      geo.rotateX(Math.PI / 2); geo.translate(0, t / 2, 0);
-      const mesh = new T.Mesh(geo, m1);
-      g.add(mesh);
-      if (m2) { // accent stripe near the tip
-        const s = new T.Mesh(new T.BoxGeometry(span * 0.08, t * 1.15, tipC * 1.02), m2);
-        s.position.set(side * span * 0.40, 0, sweep * 0.8); g.add(s);
-      }
-    };
-    half(1); half(-1);
+    for (const side of [1, -1]) {
+      g.add(new T.Mesh(airfoilLoft(span, rootC, tipC, sweep, t, side, 0, 1, 1), m1));
+      if (m2) g.add(new T.Mesh(airfoilLoft(span, rootC, tipC, sweep, t, side, 0.36, 0.44, 1.04), m2)); // accent stripe near the tip
+    }
     return g;
   }
   function fin(h, rootC, tipC, sweep, t, m) {
@@ -51,7 +70,8 @@
     const a = te(from), b = te(to), mid = te((from + to) / 2), w = Math.hypot(b.x - a.x, b.z - a.z), cs = mid.c * frac;
     const outer = new T.Group(); outer.position.set(mid.x, 0, mid.z - cs); outer.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
     const hinge = new T.Group(); outer.add(hinge);
-    const geo = new T.BoxGeometry(w, t * 1.12, cs); geo.translate(0, 0, cs / 2); // leading edge on the hinge line
+    const geo = new T.BoxGeometry(w, t * 0.8, cs); geo.translate(0, 0, cs / 2); // leading edge on the hinge line
+    { const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) if (pa.getZ(i) > cs * 0.5) pa.setY(i, pa.getY(i) * 0.15 + t * 0.01); geo.computeVertexNormals(); } // taper to a thin trailing edge
     hinge.add(new T.Mesh(geo, m));
     outer.userData.hinge = hinge; return outer;
   }
