@@ -1367,16 +1367,22 @@ function draw3D(rt) {
   for (const ap of W3.airports) { const b = ap.userData.beacon; if (b) b.material.color.setHex((rt % 2) < 1 ? 0x40ff70 : 0xffffff); }
   // chase camera
   const span = G.build.span, back = [11, 70, 16][W3.camMode] + span * 0.75, up = [3, 24, 1.5][W3.camMode] + span * 0.12;
-  const fx = Math.sin(st.psi), fy = Math.cos(st.psi);
+  const fx = Math.sin(st.psi), fy = Math.cos(st.psi), rdt = F.lastRdt || 0.016;
+  // The camera follows a smoothed climb angle: the plane's small wobbles and gust bumps show on the plane itself,
+  // while the ground and horizon stay steady instead of shaking with every bump.
+  if (W3.camFor !== F) { W3.camGam = st.gam; W3.camFor = F; }
+  W3.camGam += (st.gam - W3.camGam) * (1 - Math.exp(-rdt / 0.7));
+  const cg = W3.camGam;
   let want;
   if (W3.camMode === 2) want = new T.Vector3(st.x + fy * back, st.h + up + 3, -(st.y - fx * back)); // side view
-  else want = new T.Vector3(st.x - fx * back * Math.cos(st.gam), st.h + up - Math.sin(st.gam) * back, -(st.y - fy * back * Math.cos(st.gam)));
+  else want = new T.Vector3(st.x - fx * back * Math.cos(cg), st.h + up - Math.sin(cg) * back, -(st.y - fy * back * Math.cos(cg)));
   want.y = Math.max(want.y, F.gnd + 3);
   const off = want.sub(p.position);
   if (!W3.camPos) W3.camPos = off.clone();
-  W3.camPos.lerp(off, 0.12); W3.cam.position.copy(p.position).add(W3.camPos);
+  W3.camPos.lerp(off, 1 - Math.exp(-rdt * 7.5)); // same easing at any frame rate (0.12 per frame at 60 fps)
+  W3.cam.position.copy(p.position).add(W3.camPos);
   W3.cam.position.y = Math.max(W3.cam.position.y, F.gnd + 3);
-  if (W3.camMode === 0) W3.cam.lookAt(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(st.gam) * 120, -(st.y + fy * 120)); // chase: plane just below the middle of the screen
+  if (W3.camMode === 0) W3.cam.lookAt(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(cg) * 120, -(st.y + fy * 120)); // chase: plane just below the middle of the screen
   else { const d = W3.camMode === 1 ? 30 : 0; W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
   W3.beacons.forEach(b => b.userData.ring && (b.userData.ring.rotation.z = rt * 0.6));
   // sky and light by clock: sunset after 19:00
