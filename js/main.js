@@ -1169,7 +1169,7 @@ function respawnFree(msg) {
   const a = AIR[freeAir], st = F.st, c = F.c, g = F.ces ? a.elev : 0;
   Object.assign(st, { x: a.x, y: a.y, h: g, gnd: g, v: 0, gam: 0, psi: a.rw, fuel: F.s.fuelKg, onGround: true, gustA: 0 });
   Object.assign(c, { th: 0, aoa: F.s.inc, bank: 0, gear: true }); F.gnd = F.gndAhead = g; F.gamCmd = 0; F.rot = 0; F.ap = false; F.warp = 1; F.gearT = 0;
-  F.ring = 0; F.ringT0 = null; W3.camPos = null; renderControls(); paintRings();
+  F.ring = 0; F.ringT0 = null; F.airT = 0; W3.camPos = null; renderControls(); paintRings();
   if (msg) showWarn('amb', msg, 5);
 }
 function paintRings() {
@@ -1191,7 +1191,7 @@ function startFlight(mid) {
     (W3.rings || []).forEach(r => W3.scene.remove(r)); W3.rings = F.course.map(p => { const r = M.ring(RING_R); r.position.set(p.x, p.h, -p.y); r.rotation.y = -p.dir; W3.scene.add(r); return r; });
     if (!W3.ringLabel) { W3.ringLabel = M.label('Ring 1', '#1b1b1b', '#ffd23fe6'); W3.scene.add(W3.ringLabel); } W3.ringLabel.visible = true;
     W3.flat.forEach(o => o.visible = !ces); placeSpot();
-    W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900);
+    W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, null);
     $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
     $('cesium').hidden = $('cesCredit').hidden = !ces;
     $('hTitle').textContent = m.name + ' · no fuel or repair bills';
@@ -1217,7 +1217,7 @@ function startFlight(mid) {
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
   m.legs.slice(1).forEach((id, i) => { const bc = M.beacon(i === m.legs.length - 2 ? 0xff5a36 : 0xffd23f); bc.position.set(AIR[id].x, ces ? AIR[id].elev : 0, -AIR[id].y); W3.scene.add(bc); W3.beacons.push(bc); });
   W3.flat.forEach(o => o.visible = !ces); placeSpot();
-  W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900);
+  W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, AIR[m.legs[m.legs.length - 1]]);
   $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
   $('cesium').hidden = $('cesCredit').hidden = !ces;
   $('hTitle').textContent = m.name;
@@ -1507,10 +1507,25 @@ function tryLand() { if (!F || !F.live) return; const l = landable(); if (l === 
 
 function freeTouchdown(surf) {
   surf = surf && surf.kind ? surf : { kind: surf ? 'runway' : 'land', air: surf || null };
-  const st = F.st, a = surf.air; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
+  const st = F.st, a = surf.air; F.airT = 0; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
   showWarn('blu', surf.kind === 'runway' ? 'Landed on the runway at ' + a.name + '. Brake with B, or throttle up to take off again.'
     : surf.kind === 'grass' ? 'Landed on the grass beside the runway at ' + a.name + '. Bumpy, and the brakes grip less on grass. Throttle up to take off again.'
     : 'Landed in a field. Rough ground: in a mission that costs a small repair bill. Throttle up to take off again.', 6);
+}
+// A landing only counts after a real flight (at least a minute in the air), and only once the plane has stopped.
+const LAND_AFTER = 60;
+function bounce() { const st = F.st; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; if (!F.events.has('bounce')) { F.events.add('bounce'); showWarn('amb', 'The wheels touched the runway again. Keep your speed up and hold ↑ to lift off.', 4); } }
+function startRollout(surf, sink) {
+  const st = F.st, c = F.c; bounce(); F.rot = 0; c.aoa = F.s.inc; c.th = 0; F.ap = false; F.rolling = { at: F.t };
+  if (F.warp > 1) F.warp = 1; renderControls();
+  const where = surf.air ? (surf.kind === 'runway' ? 'on the runway at ' : 'on the grass at ') + surf.air.name : 'in a field';
+  showWarn('blu', 'Touchdown ' + where + '! Throttle is at idle: hold B to brake to a full stop.', 6);
+}
+function finishRollout() {
+  const st = F.st, surf = surfaceAt(st.x, st.y), near = surf.air, t = target();
+  if (F.touch) F.touch.kind = surf.kind === 'water' ? 'grass' : surf.kind;
+  if (near) endFlight(near === t && isLastLeg() ? 'success' : 'wrong', near === t ? '' : 'You landed at ' + near.name + '.');
+  else endFlight('field', 'You stopped in a field ' + Math.round(Math.hypot(st.x - t.x, st.y - t.y) / 1000) + ' km from ' + t.name + '.');
 }
 function stepFlight(rdt) {
   const st = F.st, c = F.c, s = F.s; F.lastRdt = rdt;
@@ -1562,8 +1577,14 @@ function stepFlight(rdt) {
     if (!F.ap && !st.onGround) P.pitchHold(s, st, c, F.gamCmd, dt);
     const vz = st.v * Math.sin(st.gam), wasGround = st.onGround;
     out = P.step(s, st, c, dt);
-    if (wasGround && !st.onGround) { F.gamCmd = 5 * Math.PI / 180; F.airAt = F.airAt || performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
+    if (wasGround && !st.onGround) {
+      F.gamCmd = 5 * Math.PI / 180;
+      if (F.rolling) { F.rolling = null; F.touch = null; showWarn('blu', 'Touch-and-go: you are flying again.', 3); }
+      else if (!F.airAt) { F.airAt = performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
+    }
+    if (!st.onGround) F.airT = (F.airT || 0) + dt;
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
+    if (F.rolling && st.onGround && st.v < 1) { finishRollout(); break; }
     F.t += dt; F.maxH = Math.max(F.maxH, st.h);
     if (F.path && F.t - F.pathT >= 3) { F.pathT = F.t; F.path.push([Math.round(F.t), Math.round(st.x), Math.round(st.y), Math.round(st.h), +st.psi.toFixed(2)]); }
     if ((F.logT += dt) > 20 || !F.log.length) { F.logT = 0; F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L }); }
@@ -1575,7 +1596,7 @@ function stepFlight(rdt) {
       const surf = surfaceAt(st.x, st.y), soft = sink < 3 && st.v < 1.5 * s.vStall;
       if (surf.kind === 'water' && soft) respawnFree(c.gear === false ? 'Ditched in the water with the wheels up: the plane skimmed, slowed and floated. Good choice. In a mission, a boat tow and drying out the engine cost repairs.' : 'Splash! The wheels caught the water and flipped the plane over. Raise the gear (G) before landing on water. No charge in free fly: back to the runway.');
       else if (surf.kind === 'water') respawnFree('Hit the water at ' + Math.round(sink) + ' m/s. Water is hard at speed! No charge in free fly: back to the runway.');
-      else if (sink < 4 && st.v < Math.max(2.4 * s.vStall, 75) && c.gear !== false) freeTouchdown(surf);
+      else if (sink < 4 && st.v < Math.max(2.4 * s.vStall, 75) && c.gear !== false) { if ((F.airT || 0) < LAND_AFTER) bounce(); else freeTouchdown(surf); }
       else respawnFree(c.gear === false && sink < 4 ? 'Belly landing with the gear up! No charge in free fly: back to the runway.' : 'Crashed at ' + Math.round(sink) + ' m/s. No charge in free fly: back to the runway.');
       break;
     }
@@ -1598,7 +1619,12 @@ function stepFlight(rdt) {
       const sink = -vz, surf = surfaceAt(st.x, st.y), near = surf.air, gearUp = c.gear === false;
       const gentle = sink < 4 && st.v < Math.max(2.4 * s.vStall, 75), soft = sink < 3 && st.v < 1.5 * s.vStall;
       F.touch = { kind: surf.kind, sink, gearUp };
+      const flown = (F.airT || 0) >= LAND_AFTER;
       if (surf.kind === 'water' && soft) endFlight(gearUp ? 'ditch' : 'flip', 'You came down in the water ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
+      // wheels brushing the ground just after take-off: not a landing, keep going
+      else if (!flown && gentle && !gearUp) { F.touch = null; bounce(); continue; }
+      // a real landing: roll to a full stop, then the result is decided (see below)
+      else if ((near && gentle || soft) && !gearUp) { startRollout(surf, sink); continue; }
       else if (near && gentle) endFlight(near === target() && isLastLeg() ? 'success' : 'wrong', near === target() ? '' : 'You landed at ' + near.name + '.');
       else if (soft) endFlight(gearUp ? 'belly' : 'field', 'You put it down in a field ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
       else endFlight(st.fuel <= 0 ? 'fuel' : out.stalled ? 'stall' : 'crash', st.fuel <= 0 ? 'The engine stopped and the glide ran out ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.' : ((F.hill = F.ces && sink < 4) ? 'You flew into rising ground (a hill or mountain).' : 'Impact at ' + Math.round(sink) + ' m/s descent.'));
@@ -1773,7 +1799,31 @@ function adi() {
 
 // 3D update for the flight
 const s_inc = () => F.s.inc;
+// Landing zones: a glowing ring (with a faint fill so it shows from far away) around every airport.
+// Touching down inside it counts as landing at that airport, even off the runway on the satellite map.
+const ZONE_R = 2800;
+function placeZones(ces, dest) {
+  if (!W3.zones) {
+    W3.zones = Object.values(AIR).map(a => {
+      const g = new T.Group();
+      const edge = new T.Mesh(new T.RingGeometry(ZONE_R - 140, ZONE_R, 72), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false }));
+      const fill = new T.Mesh(new T.CircleGeometry(ZONE_R - 140, 72), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.12, side: T.DoubleSide, depthWrite: false }));
+      // a wide band outside the ring that fades in with distance, so the zone still shows from 10 to 40 km away
+      const far = new T.Mesh(new T.RingGeometry(ZONE_R, ZONE_R + 900, 72), new T.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }));
+      edge.rotation.x = fill.rotation.x = far.rotation.x = -Math.PI / 2; edge.renderOrder = fill.renderOrder = far.renderOrder = 1;
+      g.add(fill, edge, far); g.userData = { air: a, edge, fill, far }; W3.scene.add(g); return g;
+    });
+  }
+  for (const z of W3.zones) {
+    const a = z.userData.air, isDest = a === dest;
+    z.position.set(a.x, (ces ? a.elev : 0) + 15, -a.y);
+    z.userData.dest = isDest;
+    for (const k of ['edge', 'fill', 'far']) z.userData[k].material.color.setHex(isDest ? 0xff5a36 : 0xffd23f);
+  }
+}
 function draw3D(rt) {
+  if (W3.zones) for (const z of W3.zones) { const k = z.userData.dest ? 0.5 + 0.5 * Math.sin(rt * 3) : 0; z.userData.edge.material.opacity = 0.65 + 0.35 * k; z.userData.fill.material.opacity = (z.userData.dest ? 0.14 : 0.08) + 0.08 * k;
+    const d = W3.cam.position.distanceTo(z.position); z.userData.far.material.opacity = clamp((d - 6000) / 10000, 0, 1) * (z.userData.dest ? 0.75 : 0.45); }
   const st = F.st, c = F.c, p = W3.plane, yo = F.ces ? 0 : 2; // chart map: the ground sits 2 m up
   p.position.set(st.x, st.h + yo + (p.userData.lift || 1.5), -st.y);
   F.gearT = clamp((F.gearT || 0) + (c.gear === false ? 1 : -1) * (F.lastRdt || 0.016) / 2, 0, 1); M.setGear(p, F.gearT);
@@ -2214,7 +2264,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get G() { return G; }, endFlight, startFlight };
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get G() { return G; }, endFlight, startFlight, target: () => target() };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }
