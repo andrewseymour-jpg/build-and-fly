@@ -533,10 +533,12 @@ globalThis.makeTunnel = function (deps) {
     const ctrl = p.toggle ? `<label class="tnTog"><input type="checkbox" id="tnGear" ${S.gear ? 'checked' : ''}> Gear down</label>`
       : p.key ? `<label class="tnSl"><span>${p.name}: <b id="tnVal">${p.fmt(getV(p.key))}</b></span><input type="range" id="tnRange" min="${p.min}" max="${p.max}" step="${p.step}" value="${getV(p.key)}"></label>` : '';
     if (!quick || !els.info.querySelector('#tnRange')) {
-      els.info.innerHTML = `<h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
-        <p class="tnRake">The smoke comes from a <b>smoke rake</b>, a comb of nozzles in front of the plane. <b>Drag the rake</b> (or use the slider under the view) to slide it from wingtip to wingtip and see how the air meets the nose, the wing and the tips. The coloured cloud around the smoke is a <b>pressure map</b>: <span style="color:#7aa2ff">blue</span> is fast air at low pressure, <span style="color:#ff7a6a">red</span> is slowed air at high pressure.</p>
+      els.info.innerHTML = `<div class="tnScroll"><h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
+        <p class="tnRake">Smoke comes from the <b>smoke rake</b>: drag it, or use the slider above the view, to move it from tip to tip. <span style="color:#7aa2ff">Blue</span> = fast air, low pressure. <span style="color:#ff7a6a">Red</span> = slowed air, high pressure.</p>
         ${p.at ? '<p class="dim tnHint">Drag the pink arrow on the plane, or use the slider. Drag anywhere else to look around; scroll to zoom.</p>' : '<p class="dim tnHint">Drag to look around; scroll to zoom.</p>'}
-        <div class="tnNums" id="tnNums"></div><div class="tnBtns"><button id="tnBump">Give it a bump</button><button id="tnRecenter">Reset view</button></div>`;
+        <div class="tnNums" id="tnNums"></div><div class="tnBtns"><button id="tnBump">Give it a bump</button><button id="tnRecenter">Reset view</button></div></div>
+        <div id="tnState" aria-live="polite"></div>`;
+      lastState = '';
     } else { $q('#tnVal').textContent = p.fmt(getV(p.key)); $q('#tnRange').value = getV(p.key); }
     nums();
   }
