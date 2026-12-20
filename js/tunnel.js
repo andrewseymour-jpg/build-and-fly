@@ -8,7 +8,7 @@ globalThis.makeTunnel = function (deps) {
   const T = deps.THREE, M = deps.Models, P = deps.Phys;
   const D2R = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), W8 = P.WING;
   const BASE = { span: 11, chord: 1.4, fus: 'trainer', eng: 'flat4', tank: 't150', ap: false, paint: 'white', inc: 2, nose: 0.5, tail: 1, sweep: 0 };
-  const S = { b: Object.assign({}, BASE), V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6, sel: 'forces' };
+  const S = { b: Object.assign({}, BASE), V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6, sel: 'forces', rakeF: -0.72, rakeY: 0 };
   const R = { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 }; // how far the plane has swung on its stand (deg) and how fast
   let s = P.stats(S.b), geo = null, active = false, built = false, host = null, els = deps.els;
   const fmtKN = n => (Math.abs(n) < 10000 ? (n / 1000).toFixed(2) : (n / 1000).toFixed(1)) + ' kN';
@@ -28,7 +28,7 @@ globalThis.makeTunnel = function (deps) {
       at: () => ({ p: [-6.5, 3.2, 0], d: [0, 1, 0], world: true }),
       text: 'Higher up the air is thinner, so the same speed makes less lift and less drag. A plane must fly faster up high to stay up, but it also slips through the thin air more easily: that is why jets cruise high. Piston engines also lose power in thin air.',
       view: { t: [0, 0, 0], r: 22, az: -1.15, el: 0.28 } },
-    { id: 'pressure', name: 'Low and high pressure', icon: '◐', view: { t: 'wing', r: 9, az: -1.3, el: 0.12 }, slice: true,
+    { id: 'pressure', name: 'Low and high pressure', icon: '◐', view: { t: 'wing', r: 9, az: -1.3, el: 0.12 },
       text: 'Air speeds up over the curved top of the wing, and fast air has lower pressure (Bernoulli). Below the wing the air is slowed and squeezed: higher pressure. Higher pressure underneath pushes the wing up. The wing also turns the air downward, and pushing air down pushes the wing up (Newton\'s third law).' },
     { id: 'thrust', name: 'Thrust (throttle)', icon: '✈', key: 'th', min: 0, max: 1, step: 0.01, per: 0.25, fmt: v => Math.round(v * 100) + ' %',
       at: g => ({ p: [0, 0, g.propZ - 1.1], d: [0, 0, -1] }),
@@ -37,15 +37,15 @@ globalThis.makeTunnel = function (deps) {
     { id: 'aoa', group: 'Wing', name: 'Angle of attack', icon: '∠', key: 'alpha', min: -6, max: 22, step: 0.5, per: 4, fmt: v => v.toFixed(1) + '°',
       at: g => ({ p: [0, 0.4, g.noseZ - 0.4], d: [0, 1, 0] }),
       text: 'Tilt the plane: the wing meets the air at a bigger angle and makes more lift, and more drag. Past about 15° the air can\'t follow the curved top any more: it breaks away in swirls, lift collapses and the wing stalls. Lower the nose to recover.',
-      view: { t: [0, 0, 0], r: 15, az: -1.57, el: 0.04 }, slice: true },
+      view: { t: [0, 0, 0], r: 15, az: -1.57, el: 0.04 } },
     { id: 'inc', name: 'Wing angle (incidence)', icon: '⟋', key: 'b.inc', min: W8.incMin, max: W8.incMax, step: 0.5, per: 3, fmt: v => v.toFixed(1) + '°',
       at: g => ({ p: [-g.b * 0.18, g.wingY + 0.5, g.leZ], d: [0, 1, 0] }),
       text: 'How steeply the wing is bolted onto the body. More wing angle lets the body fly level while the wing still lifts, so the body meets the air head-on with less drag. Too much and the body has to fly nose-down.',
-      view: { t: 'wing', r: 10, az: -1.5, el: 0.08 }, slice: true },
+      view: { t: 'wing', r: 10, az: -1.5, el: 0.08 } },
     { id: 'span', name: 'Wingspan', icon: '↔', key: 'b.span', min: W8.spanMin, max: W8.spanMax, step: 0.5, per: 2, fmt: v => v.toFixed(1) + ' m',
       at: g => ({ p: [g.b / 2 + 0.4, g.wingY, g.tipZ], d: [1, 0, 0] }),
       text: 'High-pressure air under the wing curls around the tips to the low-pressure top: those are the wingtip vortices, and they cost induced drag. Long, slender wings spread the lift over more air, so the vortices are weaker and the plane flies further on its fuel. Long wings are heavier and pricier.',
-      view: { t: [0, 0, 0], r: 22, az: 2.6, el: 0.42 }, tips: true },
+      view: { t: [0, 0, 0], r: 22, az: 2.6, el: 0.42 } },
     { id: 'chord', name: 'Chord (wing depth)', icon: '▭', key: 'b.chord', min: W8.chordMin, max: W8.chordMax, step: 0.05, per: 0.8, fmt: v => v.toFixed(2) + ' m',
       at: g => ({ p: [g.b * 0.22, g.wingY + 0.15, g.teZ + 0.5], d: [0, 0, 1] }),
       text: 'The chord is the distance from the front to the back of the wing. A deeper wing has more area, so more lift at low speed (gentle take-offs and landings), but it is stubbier: weaker vortex control means more induced drag for the same area.',
@@ -57,11 +57,11 @@ globalThis.makeTunnel = function (deps) {
     { id: 'ail', group: 'Controls', name: 'Ailerons (roll)', icon: '⟲', key: 'ail', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'right' : 'left'),
       at: g => ({ p: [g.ailX, g.wingY + 0.5, g.ailZ], d: [0, 1, 0] }),
       text: 'The ailerons on the outer wings move opposite ways. The one that goes down adds lift on its side; the one that goes up spoils lift on the other. One wing rises, the other drops, and the plane rolls. Banking is how a plane turns. Long wings roll more slowly.',
-      view: { t: 'ail', r: 10, az: 2.3, el: 0.35 }, tips: true },
+      view: { t: 'ail', r: 10, az: 2.3, el: 0.35 } },
     { id: 'elev', name: 'Elevator (pitch)', icon: '⇕', key: 'elev', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'up (nose up)' : 'down (nose down)'),
       at: g => ({ p: [-g.tspan * 0.3, g.tailY + 0.5, g.tailTeZ], d: [0, 1, 0] }),
       text: 'The elevator is the hinged back of the tailplane. Tilt it up and the tail is pushed down, which swings the nose up: the wing meets the air at a bigger angle and the plane climbs. Down does the opposite. This is how you set the climb angle with ↑ and ↓ in the game.',
-      view: { t: 'tail', r: 8, az: -2.2, el: 0.35 }, slice: 'tail' },
+      view: { t: 'tail', r: 8, az: -2.2, el: 0.35 } },
     { id: 'rud', name: 'Rudder (yaw)', icon: '⟷', key: 'rud', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'right' : 'left'),
       at: g => ({ p: [0.6, g.finTop * 0.75, g.finTeZ], d: [1, 0, 0] }),
       text: 'The rudder is the hinged back of the fin. It swings the nose left or right (yaw). Pilots use it with the ailerons to make smooth, balanced turns, and to keep straight on the runway in a crosswind.',
@@ -73,7 +73,7 @@ globalThis.makeTunnel = function (deps) {
     { id: 'tail', name: 'Tail size', icon: '⊥', key: 'b.tail', min: W8.tailMin, max: W8.tailMax, step: 0.05, per: 0.35, fmt: v => Math.round(v * 100) + ' %',
       at: g => ({ p: [g.tspan / 2 + 0.3, g.tailY, g.tailZ], d: [1, 0, 0] }),
       text: 'The tail works like the feathers on an arrow: if the nose bobs up, the tail meets the air at an angle and pushes it back. A bigger tail steadies the plane faster (press "Give it a bump"). Too small and it wobbles and needs extra trim drag; too big just adds weight and drag.',
-      view: { t: 'tail', r: 11, az: 2.5, el: 0.55 }, slice: 'tail', bump: true },
+      view: { t: 'tail', r: 11, az: 2.5, el: 0.55 }, bump: true },
     { id: 'gear', name: 'Landing gear', icon: '◎', key: 'gear', toggle: true,
       text: 'Wheels hanging in the wind add drag all the way. Raising the gear (G in the game) after take-off makes the plane faster and saves fuel. Remember to put it down again before landing!',
       view: { t: 'gear', r: 8, az: -0.9, el: -0.12 } },
@@ -151,7 +151,8 @@ globalThis.makeTunnel = function (deps) {
     rake.add(new T.Mesh(new T.BoxGeometry(0.1, 1, 0.1), rkM)); rake.children[0].name = 'bar';
     for (let k = -7; k <= 7; k++) { const n = new T.Mesh(new T.BoxGeometry(0.16, 0.06, 0.22), nzM); n.position.y = k * 0.32; n.position.z = 0.1; rake.add(n); }
     rake.add(new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 1, 5), rkM)); rake.children[16].name = 'stand';
-    labels.rake = M.label('smoke rake', '#0b2533', '#e8f4ffe6'); labels.rake.scale.multiplyScalar(0.6); rake.add(labels.rake);
+    const pick = new T.Mesh(new T.BoxGeometry(0.9, 15 * 0.32 + 0.6, 0.9), new T.MeshBasicMaterial({ visible: false })); rake.add(pick);
+    labels.rake = M.label('⟷ smoke rake: drag me', '#0b2533', '#e8f4ffe6'); labels.rake.scale.multiplyScalar(0.6); rake.add(labels.rake);
     sc.add(rake);
     // pressure map: a see-through coloured slice through the wing, blue where the air is fast (low pressure), red where it is slowed (high)
     const pg = new T.PlaneGeometry(1, 1, PMX, PMY); pg.setAttribute('color', new T.BufferAttribute(new Float32Array((PMX + 1) * (PMY + 1) * 4), 4));
@@ -181,8 +182,7 @@ globalThis.makeTunnel = function (deps) {
     plane = M.plane(S.b); plane.position.y = 0; rig.add(plane);
     M.setGear(plane, S.gear ? 0 : 1);
     if (!labels.lo.parent) { rig.add(labels.lo); rig.add(labels.hi); }
-    labels.lo.position.set(-geo.b * 0.36, geo.wingY + 1.6, geo.wingZ); labels.hi.position.set(-geo.b * 0.36, geo.wingY - 1.5, geo.wingZ);
-    placeHandle(); if (rake) placeRake();
+    placeHandle(); if (rake) { S.rakeY = rakeHome(S.sel, geo).y; placeRake(); }
   }
 
   // ---------- The drag arrow for the selected part ----------
@@ -232,7 +232,7 @@ globalThis.makeTunnel = function (deps) {
   function bump() { R.pv += 22; R.rv += 10; }
 
   // ---------- Airflow ----------
-  const tmp = { x: 0, y: 0, z: 0 }, PMX = 56, PMY = 28;
+  const tmp = { x: 0, y: 0, z: 0 }, PMX = 72, PMY = 30;
   // Velocity induced at p by a straight vortex segment a→b of strength G (with a soft core so nothing blows up)
   function vseg(px, py, pz, ax, ay, az, bx, by, bz, G, rc, o) {
     const r1x = px - ax, r1y = py - ay, r1z = pz - az, r2x = px - bx, r2y = py - by, r2z = pz - bz;
@@ -293,62 +293,88 @@ globalThis.makeTunnel = function (deps) {
     }
   }
   // Where new smoke starts: a general cloud ahead of the plane, plus a focused rake on the part being studied
+  // All the smoke comes from the rake: a comb of 15 nozzles standing ahead of the plane. It puts a thin sheet of
+  // smoke across one slice of the plane, like a real smoke tunnel. Students slide it side to side (S.rakeF).
   function spawn(i, anywhere) {
-    const sel = PART[S.sel] || {}, g = geo || { b: 11, wingY: 0, tailY: 0, tspan: 3.5 };
-    let x, y, z = anywhere ? -14 + Math.random() * 36 : -16 - Math.random() * 2;
-    const r = Math.random();
-    if (sel.slice && r < (sel.id === 'pressure' ? 0.88 : 0.65)) { // a thin vertical rake, like smoke from a comb of nozzles
-      const k = rakeAt(sel, g);
-      x = k.x + (Math.random() - 0.5) * 0.12;
-      y = k.y + (Math.floor(Math.random() * 15) - 7) * 0.32 + (Math.random() - 0.5) * 0.04;
-      z = anywhere ? k.z + Math.random() * (24 - k.z) : k.z + 0.15;
-      isRake[i] = 1;
-    } else if (sel.tips && r < 0.6) {
-      const side = Math.random() < 0.5 ? -1 : 1; x = side * (g.b / 2 + (Math.random() - 0.6) * 1.6); y = g.wingY + (Math.random() - 0.5) * 1.6;
-    } else { x = (Math.random() - 0.5) * (g.b + 5); y = (Math.random() - 0.5) * 7; }
-    if (!(sel.slice && r < (sel.id === 'pressure' ? 0.88 : 0.65))) isRake[i] = 0;
+    const k = rakeAt();
+    const x = k.x + (Math.random() - 0.5) * 0.12;
+    const y = k.y + (Math.floor(Math.random() * 15) - 7) * 0.32 + (Math.random() - 0.5) * 0.04;
+    const z = anywhere ? k.z + Math.random() * (24 - k.z) : k.z + 0.15;
+    isRake[i] = 1;
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; age[i] = anywhere ? Math.random() * 3 : 0;
-    for (let k = 0, b = i * H * 3; k < H; k++) { hist[b + k * 3] = x; hist[b + k * 3 + 1] = y; hist[b + k * 3 + 2] = z; hpr[i * H + k] = 0; }
+    for (let q = 0, b = i * H * 3; q < H; q++) { hist[b + q * 3] = x; hist[b + q * 3 + 1] = y; hist[b + q * 3 + 2] = z; hpr[i * H + q] = 0; }
     hn[i] = 1; tb[i] = 0;
   }
-  // where the rake stands: in front of one slice of the left wing (72 % of the way out), or of the tailplane
-  function rakeAt(sel, g) {
-    const tail = sel.slice === 'tail';
-    return tail ? { x: -g.tspan * 0.3, y: g.tailY, z: g.tailZ - g.tc / 2 - 2.6 } : { x: -g.b * 0.36, y: g.wingY, z: g.noseZ - 1.6 };
+  // where each part puts the rake when it is picked: a fraction of the half-span (− = left wing) and the height it centres on
+  function rakeHome(id, g) {
+    const half = g.b / 2;
+    switch (id) {
+      case 'thrust': case 'nose': return { f: -0.35 / half, y: 0 };
+      case 'gear': return { f: -0.9 / half, y: g.wingY - 0.6 };
+      case 'span': return { f: -0.97, y: g.wingY };
+      case 'ail': return { f: -g.ailX / half, y: g.wingY };
+      case 'elev': case 'tail': return { f: -g.tspan * 0.3 / half, y: g.tailY };
+      case 'rud': return { f: -0.25 / half, y: g.tailY + 0.7 };
+      default: return { f: -0.72, y: g.wingY };
+    }
   }
-  // the section of wing (or tail) the rake points at, in the plane's frame: leading edge and chord
-  function sectionAt(sel, g) {
-    if (sel.slice === 'tail') return { x: -g.tspan * 0.3, y: g.tailY, le: g.tailZ - g.tc / 2, ch: g.tc };
-    const x = -g.b * 0.36, t = Math.abs(x) / (g.b / 2), ch = g.rootC + (g.tipC - g.rootC) * t;
-    return { x, y: g.wingY, le: g.leZ + (g.tipZ - g.wingZ) * t + (g.rootC - ch) / 2, ch };
+  const RAKE_MAX = 1.3; // how far out it can go: 130 % of the half-span, past the wingtip
+  function rakeAt() {
+    const g = geo || { b: 11, noseZ: -4 };
+    return { x: S.rakeF * g.b / 2, y: S.rakeY, z: g.noseZ - 1.6 };
+  }
+  function rakeWhere() {
+    const g = geo, x = S.rakeF * g.b / 2, ax = Math.abs(x), side = x < 0 ? 'left' : 'right';
+    if (ax < g.R + 0.15) return 'through the nose';
+    if (Math.abs(S.rakeY - g.tailY) < 0.3 && ax <= g.tspan / 2) return `${side} tailplane, ${Math.round(ax / (g.tspan / 2) * 100)} % of the way out`;
+    if (ax <= g.b / 2) return `${side} wing, ${Math.round(ax / (g.b / 2) * 100)} % of the way out`;
+    return `past the ${side} wingtip`;
+  }
+  function setRake(f, quiet) {
+    S.rakeF = clamp(f, -RAKE_MAX, RAKE_MAX); placeRake();
+    for (let i = 0; i < N; i++) spawn(i, true); // the sheet moves at once
+    const r = document.getElementById('tnRakeX'), tx = document.getElementById('tnRakeTxt');
+    if (r && !quiet) r.value = S.rakeF;
+    if (tx && geo) tx.textContent = rakeWhere();
+  }
+  // the wing or tailplane sections the rake cuts through, if any (plane's frame): height, leading edge and chord
+  function sections(x, g) {
+    const out = [], ax = Math.abs(x);
+    if (ax < g.b / 2 && ax > g.R * 0.6) { const t = ax / (g.b / 2), ch = g.rootC + (g.tipC - g.rootC) * t; out.push({ y: g.wingY, le: g.leZ + (g.tipZ - g.wingZ) * t + (g.rootC - ch) / 2, ch }); }
+    if (ax < g.tspan / 2 && ax > g.R * 0.4) out.push({ y: g.tailY, le: g.tailZ - g.tc / 2, ch: g.tc });
+    return out;
   }
   function placeRake() {
-    const sel = PART[S.sel] || {}; rake.visible = sel.slice === true; // the tail's rake would stand in front of the camera, so only its smoke shows
-    pmap.visible = !!sel.slice;
-    if (!sel.slice || !geo) return;
-    const k = rakeAt(sel, geo), top = k.y + 7 * 0.32 + 0.2;
+    if (!geo || !rake) return;
+    const k = rakeAt(), top = k.y + 7 * 0.32 + 0.2;
+    rake.visible = pmap.visible = true;
     rake.position.set(k.x, 0, k.z);
     const bar = rake.children[0]; bar.scale.y = 15 * 0.32 + 0.3; bar.position.y = k.y;
     for (let j = 1; j <= 15; j++) rake.children[j].position.y = k.y + (j - 8) * 0.32;
     const st = rake.children[16]; st.scale.y = Math.max(0.1, k.y - 15 * 0.16 + 14.7); st.position.y = (k.y - 15 * 0.16 - 14.7) / 2;
+    rake.children[17].position.y = k.y; // the invisible grab box
     labels.rake.position.set(0, top + 0.45, 0);
+    // the LOW / HIGH labels sit above and below the wing where the smoke is
+    const lx = Math.abs(k.x) < geo.b / 2 && Math.abs(k.x) > geo.R ? k.x : -geo.b * 0.36;
+    labels.lo.position.set(lx, geo.wingY + 1.6, geo.wingZ); labels.hi.position.set(lx, geo.wingY - 1.5, geo.wingZ);
     pmT = 0;
   }
-  // colour the pressure slice: computed from the same flow as the smoke, a few times a second
+  // colour the pressure slice along the whole plane where the rake is: computed from the same flow as the smoke
   function pressureMap(dt) {
     if (!pmap.visible) return;
     if ((pmT -= dt) > 0) return; pmT = 0.12;
-    const sel = PART[S.sel], g = geo, c = sectionAt(sel, g), U = FL.U, tail = sel.slice === 'tail';
-    const z0 = c.le - (tail ? 1.6 : 2.2), z1 = c.le + c.ch + (tail ? 2.4 : 3.4), h = tail ? 1.5 : 2.2;
+    const g = geo, k = rakeAt(), x = k.x, U = FL.U, secs = sections(x, g);
+    const z0 = g.noseZ - 1.2, z1 = g.L / 2 + 2.6, h = 2.4;
     const P = pmap.geometry.attributes.position, C = pmap.geometry.attributes.color, pa = P.array, ca = C.array, div = S.sel === 'pressure' ? 0.16 : 0.22;
     let v = 0;
     for (let iy = 0; iy <= PMY; iy++) for (let ix = 0; ix <= PMX; ix++, v++) {
-      const z = z0 + (z1 - z0) * ix / PMX, y = c.y + h * (1 - 2 * iy / PMY);
-      pa[v * 3] = c.x; pa[v * 3 + 1] = y; pa[v * 3 + 2] = z;
-      vel(c.x, y, z, tmp, true);
+      const z = z0 + (z1 - z0) * ix / PMX, y = k.y + h * (1 - 2 * iy / PMY);
+      pa[v * 3] = x; pa[v * 3 + 1] = y; pa[v * 3 + 2] = z;
+      vel(x, y, z, tmp, true);
       const sp2 = (tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z) / (U * U), t = clamp((sp2 - 1) / div, -1, 1);
       pcol(t, ca, v * 4);
-      const inside = z > c.le && z < c.le + c.ch && Math.abs(y - c.y) < 0.09;
+      let inside = false;
+      for (const c of secs) if (z > c.le && z < c.le + c.ch && Math.abs(y - c.y) < 0.09) inside = true;
       const edge = Math.min(1, ix / 6, (PMX - ix) / 6, iy / 4, (PMY - iy) / 4); // soft edges
       ca[v * 4 + 3] = inside ? 0 : Math.pow(Math.abs(t), 0.75) * 0.62 * edge;
     }
@@ -376,6 +402,12 @@ globalThis.makeTunnel = function (deps) {
         const dy = by - g.wingY;
         if (bz > le && bz < le + ch && Math.abs(dy) < 0.2) vy += Math.sign(dy || 1) * U * 0.9;
       }
+      // and out of the body: smoke that would go inside the fuselage is pushed out round it
+      if (bz > g.noseZ - 0.2 && bz < g.L / 2) {
+        const f = bz < g.noseZ + g.R ? Math.max(0.25, (bz - g.noseZ + 0.2) / (g.R + 0.2)) : bz < 0 ? 1 : Math.max(0.3, 1 - bz / g.L);
+        const rad = g.R * 1.12 * f, rr = Math.hypot(bx, by);
+        if (rr < rad) { const k = U * 3 * (1 - rr / rad) / (rr || 1); vx += (rr ? bx : 0.01) * k; vy += (rr ? by : 0.01) * k; }
+      }
       // back to the world
       const wx = w[0] * vx + w[4] * vy + w[8] * vz, wy = w[1] * vx + w[5] * vy + w[9] * vz, wz = w[2] * vx + w[6] * vy + w[10] * vz;
       x += wx * dt; y += wy * dt; z += wz * dt; age[i] += dt;
@@ -398,10 +430,10 @@ globalThis.makeTunnel = function (deps) {
     lines.visible = !trails; ribbons.visible = trails;
     if (!trails) { lines.geometry.attributes.position.needsUpdate = true; lines.geometry.attributes.color.needsUpdate = true; return; }
     // ribbons face the camera; wider when the camera is further away so they stay easy to see
-    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, w0 = 0.01 + 0.0021 * view.r, anyRake = !!(PART[S.sel] || {}).slice;
+    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, w0 = 0.01 + 0.0021 * view.r;
     ribbons.geometry.setDrawRange(0, NT * (H - 1) * 6);
     for (let i = 0; i < NT; i++) {
-      const hb = i * H, n = hn[i], fade = Math.min(1, age[i] * 2.5) * (isRake[i] ? 0.95 : anyRake ? 0.3 : 0.6), wr = isRake[i] ? 0.8 : 1;
+      const hb = i * H, n = hn[i], fade = Math.min(1, age[i] * 2.5) * 0.95, wr = 0.8;
       for (let k = 0; k < H; k++) {
         const kk = Math.min(k, n - 1), a = (hb + kk) * 3, pa = (hb + Math.max(kk - 1, 0)) * 3, na = (hb + Math.min(kk + 1, n - 1)) * 3;
         const px = hist[a], py = hist[a + 1], pz = hist[a + 2];
@@ -449,6 +481,12 @@ globalThis.makeTunnel = function (deps) {
     ray.setFromCamera(ndc, cam);
     const hit = handle && ray.intersectObjects(hMesh, false).length;
     const p = PART[S.sel];
+    if (!hit && rake && ray.intersectObject(rake.children[17], false).length) { // grab the rake and slide it side to side
+      const a = rake.position.clone(); a.y = S.rakeY;
+      const [sx, sy] = screenOf(a, el), [ex, ey] = screenOf(a.clone().add(new T.Vector3(1, 0, 0)), el);
+      ptr = { mode: 'rake', x: e.clientX, y: e.clientY, dx: ex - sx, dy: ey - sy, v0: S.rakeF };
+      host.classList.add('dragging'); el.setPointerCapture(e.pointerId); view.goal = null; return;
+    }
     if (hit && p && p.key && !p.toggle) {
       // which way (on screen) the arrow points, and how many pixels make a metre
       const a = handle.position.clone(), dirW = handle.userData.world ? handle.userData.dir.clone() : handle.userData.dir.clone().applyQuaternion(rig.quaternion);
@@ -463,17 +501,18 @@ globalThis.makeTunnel = function (deps) {
     if (!active) return;
     if (!ptr) { // hover: show a grab cursor over the arrow
       const el = e.currentTarget, rc = el.getBoundingClientRect(); ndc.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
-      ray.setFromCamera(ndc, cam); host.classList.toggle('canGrab', !!(handle && ray.intersectObjects(hMesh, false).length)); return;
+      ray.setFromCamera(ndc, cam); host.classList.toggle('canGrab', !!((handle && ray.intersectObjects(hMesh, false).length) || (rake && ray.intersectObject(rake.children[17], false).length))); return;
     }
     const mx = e.clientX - ptr.x, my = e.clientY - ptr.y;
     if (ptr.mode === 'orbit') { view.az -= mx * 0.008; view.el = clamp(view.el + my * 0.006, -0.5, 1.45); ptr.x = e.clientX; ptr.y = e.clientY; return; }
     const p = PART[S.sel], d2 = ptr.dx * ptr.dx + ptr.dy * ptr.dy;
     if (d2 < 4) return;
+    if (ptr.mode === 'rake') { setRake(ptr.v0 + (mx * ptr.dx + my * ptr.dy) / d2 / (geo.b / 2)); return; }
     const metres = (mx * ptr.dx + my * ptr.dy) / d2;
     let v = clamp(ptr.v0 + metres * p.per, p.min, p.max); v = Math.round(v / p.step) * p.step;
     if (v !== getV(p.key)) { setV(p.key, +v.toFixed(4)); panel(true); }
   }
-  function onUp() { if (ptr && ptr.mode === 'part') host.classList.remove('dragging'); ptr = null; }
+  function onUp() { if (ptr && (ptr.mode === 'part' || ptr.mode === 'rake')) host.classList.remove('dragging'); ptr = null; }
   function onWheel(e) { if (!active) return; e.preventDefault(); view.r = clamp(view.r * (e.deltaY > 0 ? 1.12 : 0.89), 3, 45); if (view.goal) view.goal.r = view.r; }
 
   // ---------- Side panels ----------
@@ -483,8 +522,9 @@ globalThis.makeTunnel = function (deps) {
     els.parts.innerHTML = h + '<button class="tnReset" data-treset>Reset the plane</button>';
   }
   function select(id) {
-    S.sel = id; partsList(); placeHandle(); placeRake(); focus(PART[id]); panel();
-    for (let i = 0; i < N; i++) if (Math.random() < 0.7) spawn(i, true); // fresh smoke for the new view
+    S.sel = id; partsList(); placeHandle();
+    if (geo) { const h = rakeHome(id, geo); S.rakeY = h.y; setRake(h.f); }
+    focus(PART[id]); panel();
   }
   let lastPanel = 0;
   function panel(quick) {
@@ -493,7 +533,7 @@ globalThis.makeTunnel = function (deps) {
       : p.key ? `<label class="tnSl"><span>${p.name}: <b id="tnVal">${p.fmt(getV(p.key))}</b></span><input type="range" id="tnRange" min="${p.min}" max="${p.max}" step="${p.step}" value="${getV(p.key)}"></label>` : '';
     if (!quick || !els.info.querySelector('#tnRange')) {
       els.info.innerHTML = `<h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
-        ${p.slice ? `<p class="tnRake">The sheet of smoke comes from a <b>smoke rake</b>, a comb of nozzles aimed at one slice of the ${p.slice === 'tail' ? 'tail' : 'wing'}. The coloured cloud around that slice is a <b>pressure map</b>: <span style="color:#7aa2ff">blue</span> is fast air at low pressure, <span style="color:#ff7a6a">red</span> is slowed air at high pressure.</p>` : ''}
+        <p class="tnRake">The smoke comes from a <b>smoke rake</b>, a comb of nozzles in front of the plane. <b>Drag the rake</b> (or use the slider under the view) to slide it from wingtip to wingtip and see how the air meets the nose, the wing and the tips. The coloured cloud around the smoke is a <b>pressure map</b>: <span style="color:#7aa2ff">blue</span> is fast air at low pressure, <span style="color:#ff7a6a">red</span> is slowed air at high pressure.</p>
         ${p.at ? '<p class="dim tnHint">Drag the pink arrow on the plane, or use the slider. Drag anywhere else to look around; scroll to zoom.</p>' : '<p class="dim tnHint">Drag to look around; scroll to zoom.</p>'}
         <div class="tnNums" id="tnNums"></div><div class="tnBtns"><button id="tnBump">Give it a bump</button><button id="tnRecenter">Reset view</button></div>`;
     } else { $q('#tnVal').textContent = p.fmt(getV(p.key)); $q('#tnRange').value = getV(p.key); }
@@ -537,6 +577,8 @@ globalThis.makeTunnel = function (deps) {
       if (e.target.id === 'tnRange') { setV(p.key, +e.target.value); $q('#tnVal').textContent = p.fmt(getV(p.key)); }
       if (e.target.id === 'tnGear') { S.gear = e.target.checked; M.setGear(plane, S.gear ? 0 : 1); }
     });
+    const rx = document.getElementById('tnRakeX');
+    if (rx) { rx.min = -RAKE_MAX; rx.max = RAKE_MAX; rx.step = 0.01; rx.value = S.rakeF; rx.addEventListener('input', () => setRake(+rx.value, true)); }
     const tg = document.getElementById('tnTrails');
     if (tg) { tg.checked = trails; tg.addEventListener('change', () => { trails = tg.checked; try { localStorage.setItem(TRAILS_KEY, trails ? 'on' : 'off'); } catch (e) {} }); }
     els.info.addEventListener('click', e => { if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]); });
