@@ -662,7 +662,7 @@ function renderMissions() {
   });
   ctx.font = '700 26px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle';
   Object.values(AIR).forEach(a => { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = '#0b2533'; ctx.textAlign = a.la || 'left'; ctx.fillText(a.name, x + (a.lx || 12), y + (a.ly || -14)); ctx.textAlign = 'left'; });
-  const pref = mapPref(), mapState = TER.ready ? 'ready' : TER.failed ? 'could not load right now, so flights use the chart' : 'loading…';
+  const pref = mapPref(), mapState = TER.ready ? 'ready' : TER.failed ? 'could not load, so flights use the chart. <button data-retry-map>Try again</button><br><span class="maperr">Reason: ' + esc(TER.failed) + '</span>' : 'loading…';
   const mapRow = TER.available ? `<div class="maprow"><span>Map in flight</span><button data-map="sat" aria-pressed="${pref !== 'chart'}">Satellite</button><button data-map="chart" aria-pressed="${pref === 'chart'}">Chart (faster)</button><small>${pref === 'chart' ? 'Simple chart map: best for slow computers or weak Wi-Fi.' : 'Satellite photos and real hills: ' + mapState}</small></div>` : '';
   const sF = P.stats(G.build), canFree = !sF.problems.length;
   const here = id => peers.filter(pr => pr.presence && pr.presence.f && pr.presence.f.m === 'free' && !(pr.isMe && pr.sameTab) && nearestAir(pr.presence.f.x, pr.presence.f.y).id === id).length;
@@ -681,6 +681,7 @@ function renderMissions() {
   scheduleEstimate();
 }
 $('mlist').addEventListener('click', e => {
+  if (e.target.closest('[data-retry-map]')) { TER.failed = ''; loadTerrain(); return renderMissions(); }
   const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); return renderMissions(); }
   const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return startFlight(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);

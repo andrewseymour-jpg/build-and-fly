@@ -60,7 +60,11 @@ globalThis.makeTerrain = function (cfg) {
       }
       T.ready = true;
       return T;
-    })().catch(e => { T.failed = e && e.message || String(e); T.ready = false; throw e; });
+    })().catch(e => {
+      let m = e && (e.message || (e.statusCode && 'HTTP ' + e.statusCode + (e.response ? ' ' + String(e.response).slice(0, 120) : ''))) || String(e);
+      if (/401|403|Invalid access token|not authorized/i.test(m)) m += ' (check the token and its Allowed URLs in Cesium ion)';
+      T.failed = m; T.ready = false; loading = null; throw e;
+    });
     return loading;
   };
 
