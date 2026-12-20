@@ -69,7 +69,7 @@ How it behaves:
 
 ## Free fly and plane shape
 
-- **Free fly** (Missions tab) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the records board. Classmates in free fly show on the radar, so this is where students meet up.
+- **Free fly** (its own tab, next to Missions, together with My spot) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the records board. Classmates in free fly show on the radar, so this is where students meet up.
 - **Shape sliders** in the hangar:
   - **Nose cone** (blunt to pointed): less form drag and a later shock-wave drag rise, for a little more weight and cost.
   - **Tail size** (60–160 %): a bigger tail steadies pitch but adds drag and weight.
@@ -89,8 +89,9 @@ How it behaves:
 
 ## My spot, landing surfaces and the flight screen
 
-- **My spot**: on the Missions screen (or press M in flight) students drop a pin on a map: their house, school or a favourite place. With the satellite map on it is a flat satellite view with street names and a search box; otherwise it is the chart. The spot is saved in that browser only and never sent to the teacher or classmates. In flight it shows as a pink beacon with its distance, and as a pink marker (or edge arrow) on the radar. Classmates still see each other's planes on the radar, so students who don't want to show their street can pick a nearby landmark. The search box sends what is typed to Cesium ion's geocoder.
+- **My spot**: on the Free fly tab (or press M in flight) students drop a pin on a map: their house, school or a favourite place. With the satellite map on it is a flat satellite view with street names and a search box; otherwise it is the chart. The spot is saved in that browser only and never sent to the teacher or classmates. In flight it shows as a pink beacon with its distance, and as a pink marker (or edge arrow) on the radar. Classmates still see each other's planes on the radar, so students who don't want to show their street can pick a nearby landmark. The search box sends what is typed to Cesium ion's geocoder.
 - **Airports**: Halifax, Greenwood (14 Wing), Yarmouth, Moncton, Charlottetown, Baddeck, Fredericton, Québec City, Ottawa, Toronto.
+- **Airport names** always stay readable: any cloud between you and an airport's name tag is hidden until the view clears.
 - **Landing zones**: every airport has a glowing ring on the ground, 2.8 km across from the centre, with a faint fill. Touching down inside it counts as landing at that airport, so on the satellite map students don't need to hit the real runway. The destination's ring is orange and pulses; the others are yellow. From far away a wider band fades in so the zone shows from 10 to 40 km out.
 - **Landing takes a full stop**: a gentle touchdown starts the landing roll (throttle goes to idle and the autopilot turns off); students brake with B, and the result is decided only once the plane has stopped. Throttling up and lifting off before that is a touch-and-go, and the flight carries on. A touchdown in the first minute after take-off (wheels brushing the runway) is never counted as a landing. The "Land now" button still lands the plane for you when you are cleared.
 - **Where you stop matters**:
