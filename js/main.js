@@ -60,7 +60,7 @@ function surfaceAt(x, y) {
   return { kind: onWater(x, y) ? 'water' : 'land', air: null };
 }
 const MISSIONS = [
-  { id: 'm1', name: 'Hop to Moncton', legs: ['HFX', 'YQM'], blurb: 'Your first cross-country flight, over the Cobequid Hills.' },
+  { id: 'm1', name: 'Moncton run', legs: ['HFX', 'YQM'], blurb: 'Your first cross-country flight, over the Cobequid Hills.' },
   { id: 'm2', name: 'Fredericton run', legs: ['HFX', 'YFC'], blurb: 'Across the Bay of Fundy to the New Brunswick capital.' },
   { id: 'm3', name: 'Québec City', legs: ['HFX', 'YQB'], blurb: 'Over the Appalachians to the St. Lawrence.' },
   { id: 'm4', name: 'Capital flight', legs: ['HFX', 'YOW'], blurb: 'Halifax to Ottawa. Fuel planning starts to matter.' },
@@ -203,7 +203,7 @@ function toast(msg, secs) {
   t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), (secs || 4) * 1000);
 }
 function renderTop() {
-  applyWeather(); $('cash').textContent = money(budget()); $('who').textContent = G.name ? G.name + (G.cls ? ' · ' + G.cls : '') : ''; }
+  applyWeather(); $('cash').textContent = money(budget()); $('who').textContent = G.name && !DEMO ? G.name + (G.cls ? ' · ' + G.cls : '') : ''; }
 
 // ---------- Hangar ----------
 let est = null, estKey = '', estTimer = 0;
@@ -212,6 +212,9 @@ function partCard(kind, p, sel, extra, disabled, reason) {
   const afford = true;
   return `<button class="card" data-k="${kind}" data-id="${p.id}" aria-pressed="${sel}" ${disabled ? 'disabled' : ''}><strong>${esc(p.name)}</strong><span class="price">${p.cost ? money(p.cost) : 'Free'}</span><small>${esc(extra)}</small>${reason ? `<small style="color:var(--bad)">${esc(reason)}</small>` : ''}</button>`;
 }
+// physics explanations fold away under "Why?" (and stay open once a student opens one)
+const whyOpen = new Set();
+const why = (k, html) => `<details class="whyF" data-why="${k}"${whyOpen.has(k) ? ' open' : ''}><summary>Why?</summary><div class="tip">${html}</div></details>`;
 function renderHangar() {
   renderTop();
   const b = G.build, s = P.stats(b), F_ = s.F;
@@ -222,12 +225,12 @@ function renderHangar() {
     <div class="slider"><label for="span">Wingspan</label><input type="range" id="span" min="${P.WING.spanMin}" max="${P.WING.spanMax}" step="0.5" value="${b.span}"><output>${b.span} m</output></div>
     <div class="slider"><label for="chord">Chord (width)</label><input type="range" id="chord" min="${P.WING.chordMin}" max="${P.WING.chordMax}" step="0.1" value="${b.chord}"><output>${b.chord.toFixed(1)} m</output></div>
     <div class="slider"><label for="inc">Wing angle (incidence)</label><input type="range" id="inc" min="${P.WING.incMin}" max="${P.WING.incMax}" step="0.5" value="${s.inc}"><output>${fmtInc(s.inc)}</output></div>
-    <div class="tip">${wingTip(s)}</div><div class="tip">${incTip(s)}</div></div>
+    ${(() => { const wt = wingTip(s); return wt.startsWith('Lift =') ? why('wing', wt + ' ' + incTip(s)) : `<div class="tip">${wt}</div>` + why('wing', incTip(s)); })()}</div>
   <div class="group"><h3>Shape <small>nose, tail and wing sweep</small></h3>
     <div class="slider"><label for="nose">Nose cone</label><input type="range" id="nose" min="0" max="1" step="0.1" value="${s.nose}"><output>${noseTxt(s.nose)}</output></div>
     <div class="slider"><label for="tail">Tail size</label><input type="range" id="tail" min="${P.WING.tailMin}" max="${P.WING.tailMax}" step="0.1" value="${s.tailK}"><output>${Math.round(s.tailK * 100)} %</output></div>
     <div class="slider"><label for="sweep">Wing sweep</label><input type="range" id="sweep" min="0" max="${P.WING.sweepMax}" step="5" value="${s.sweep}"><output>${s.sweep}°</output></div>
-    <div class="tip">${shapeTip(s)}</div></div>
+    ${why('shape', shapeTip(s))}</div>
   <div class="group"><h3>Engine <small>thrust in, fuel out</small></h3><div class="cards">${P.ENGINES.map(e => partCard('eng', e, e.id === b.eng, `${e.kind === 'jet' ? (e.T / 1000) + ' kN jet' : (e.P / 1000) + ' kW propeller'} · ${e.mass} kg · ${e.blurb}`, false, e.cls > F_.cls ? 'Needs a bigger body' : '')).join('')}</div></div>
   <div class="group"><h3>Fuel tank <small>1 L of fuel weighs 0.8 kg</small></h3><div class="chips">${P.TANKS.map(t => `<button class="card" data-k="tank" data-id="${t.id}" aria-pressed="${t.id === b.tank}" ${t.L > F_.maxTank ? 'disabled title="Too big for this body"' : ''}><strong>${t.L} L</strong><span class="price">${money(t.cost)}</span></button>`).join('')}</div></div>
   <div class="group"><h3>Extras</h3><div class="cards"><button class="card" id="apCard" aria-pressed="${!!b.ap}"><strong>Autopilot</strong><span class="price">${money(P.AUTOPILOT.cost)}</span><small>Holds your altitude and steers to the next airport. Unlocks time speeds above 5×. You still run the throttle.</small></button></div></div>
@@ -239,7 +242,7 @@ function renderHangar() {
   const cb = $('costBar'); cb.style.width = clamp(100 * s.cost / budget(), 0, 100) + '%'; cb.classList.toggle('over', over);
   const probs = s.problems.slice(); if (over) probs.unshift('Over budget by ' + money(s.cost - budget()) + '. Earn more in Ground school, or pick cheaper parts.');
   const lp = lastProven();
-  $('problems').innerHTML = probs.length ? probs.map(p => '⚠ ' + esc(p)).join('<br>') + (lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '') : 'Ready to fly. Pick a mission in the Missions tab.';
+  $('problems').innerHTML = probs.length ? probs.map(p => '⚠ ' + esc(p)).join('<br>') + (lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '') : `<span class="readyRow"><span>Ready to fly.</span><button class="go" data-goto="missions">Fly →</button></span>`;
   $('problems').style.color = probs.length ? 'var(--bad)' : 'var(--ok)';
   const roll = isFinite(s.roll) ? Math.round(s.roll) + ' m' : 'never';
   $('stats').innerHTML = [
@@ -416,7 +419,8 @@ function renderRecStrip() {
   else if (claims.length && canSave) banner = `<p class="rsb claim">${live ? 'This design would set a class record or beat your own best in ' : 'This design would be your best yet in '}<b>${esc(claims.slice(0, 3).join(', '))}</b>${claims.length > 3 ? ' and more' : ''}. <button id="claimBtn">Save it to claim</button></p>`;
   else if (!canSave) banner = '<p class="rsb dim">Records count once a plane is saved, and you can only save a plane you can afford.</p>';
   else banner = '<p class="rsb dim">Saved planes and planes that finish missions count on the records board in the Class tab.</p>';
-  box.innerHTML = `<div class="rsh"><h3>Challenges and records</h3><small class="dim">${live ? 'where this design would rank in ' + esc(G.cls || 'your class') : 'how this design compares with your saved planes'}</small></div>${banner}<div class="rsl">${rows}</div>`;
+  const openNow = box.querySelector('.rsMore') ? box.querySelector('.rsMore').open : false;
+  box.innerHTML = `<div class="rsh"><h3>Challenges and records</h3><small class="dim">${live ? 'where this design would rank in ' + esc(G.cls || 'your class') : 'how this design compares with your saved planes'}</small></div>${banner}<details class="rsMore"${openNow ? ' open' : ''}><summary>Show all ${cats.length} challenges and records</summary><div class="rsl">${rows}</div></details>`;
 }
 const CATS = [
   { id: 'speed', how: 'More thrust, less drag: a big engine, short wings, a small tank, a pointed nose. Jets also gain from swept wings.', name: 'Top speed', icon: '⚡', fmt: v => Math.round(v).toLocaleString() + ' km/h', why: 'Fastest level flight at full throttle. Thrust has to beat drag, and drag grows with speed².' },
@@ -606,7 +610,8 @@ $('parts').addEventListener('click', e => {
 $('parts').addEventListener('keydown', e => { if (e.target.id === 'saveName' && e.key === 'Enter') { e.preventDefault(); $('saveBtn').click(); } });
 $('compare').addEventListener('change', e => { if (e.target.id === 'cmpSel') { cmpSel = e.target.value; try { localStorage.setItem('ept-cmp', cmpSel); } catch (er) { } renderCompare(); } });
 $('recStrip').addEventListener('click', e => { if (e.target.id === 'claimBtn') { const n = $('saveName'); n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.focus(); } });
-$('problems').addEventListener('click', e => { const c = e.target.closest('[data-revert]'); if (c) { const x = (G.proven || {})[c.dataset.revert]; if (x) loadPlane(x.build); } });
+$('parts').addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.why) { if (d.open) whyOpen.add(d.dataset.why); else whyOpen.delete(d.dataset.why); } }, true);
+$('problems').addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto); const c = e.target.closest('[data-revert]'); if (c) { const x = (G.proven || {})[c.dataset.revert]; if (x) loadPlane(x.build); } });
 $('parts').addEventListener('input', e => {
   if (['span', 'chord', 'inc', 'nose', 'tail', 'sweep'].includes(e.target.id)) {
     const id0 = e.target.id; G.build[id0] = +e.target.value;
@@ -800,11 +805,50 @@ function drawGeo(ctx, proj, o) {
   if (o.border) { ctx.beginPath(); GEO.borders.forEach(path); ctx.strokeStyle = o.border; ctx.lineWidth = o.borderW || 1.5; ctx.setLineDash(o.dash || [6, 5]); ctx.stroke(); ctx.setLineDash([]); }
   if (o.coast) { ctx.beginPath(); GEO.land.forEach(path); ctx.strokeStyle = o.coast; ctx.lineWidth = o.coastW || 1; ctx.stroke(); }
 }
+let mTab = (() => { try { return localStorage.getItem('bf-mtab') || 'hops'; } catch (e) { return 'hops'; } })();
+function mapRowHtml() {
+  if (!TER.available) return '';
+  const pref = mapPref(), mapState = TER.ready ? 'ready' : TER.failed ? 'could not load, so flights use the chart. <button data-retry-map>Try again</button><br><span class="maperr">Reason: ' + esc(TER.failed) + '</span>' : 'loading…';
+  return `<div class="maprow"><span>Map</span><button data-map="sat" aria-pressed="${pref !== 'chart'}">Satellite</button><button data-map="chart" aria-pressed="${pref === 'chart'}">Chart (faster)</button><small>${pref === 'chart' ? 'Simple chart map: best for slow computers or weak Wi-Fi.' : 'Satellite photos and real hills: ' + mapState}</small></div>`;
+}
+// ---------- Pre-flight briefing: route, weather, whether the plane can make it, take-off time ----------
+let briefId = null, briefR = null;
+function openBrief(id) {
+  const m = missionOf(id); if (!m) return;
+  if (DEMO && !DEMO_MISSIONS.has(m.id)) return toast('The demo has two short hops. Sign in to fly them all.');
+  briefId = id; selMission = id; renderBrief(); $('brief').classList.add('on'); $('brGo').focus();
+}
+function closeBrief() { $('brief').classList.remove('on'); briefId = null; }
+function renderBrief() {
+  const m = missionOf(briefId); if (!m) return;
+  const wx = todayWeather(), a = AIR[m.legs[0]], b = AIR[m.legs[1]], brg = Math.atan2(b.x - a.x, b.y - a.y), along = P.windOn(1500, brg).along * 3.6;
+  const windTxt = Math.abs(along) < 5 ? 'mostly a crosswind' : along < 0 ? `a <b style="color:var(--bad)">headwind</b> of about ${Math.round(-along)} km/h at 1,500 m` : `a <b style="color:var(--ok)">tailwind</b> of about ${Math.round(along)} km/h at 1,500 m`;
+  const r = est && estKey === keyOf(G.build) ? reachOf(m) : null; briefR = r;
+  const sky = wx.sky === 'storm' ? '⛈ Thunderstorms along the route: watch the radar and fly around the red cells.' : wx.sky === 'rain' ? '🌧 Rain and low cloud up to 4,000 m: you will not see far.' : '';
+  const done = G.done.includes(m.id), pay = done ? 'Done before: no first-finish bonus, but you can beat your time.' : 'First finish pays <b style="color:var(--sun)">' + money(m.hop ? HOP_BONUS : MISSION_BONUS) + '</b>. Fuel and any repairs are billed.';
+  $('brBox').innerHTML = `<div class="fevTop">Pre-flight briefing</div><h2>${esc(m.name)}</h2>
+    <p class="brRoute">${m.legs.map(x => esc(AIR[x].name)).join(' → ')} · ${Math.round(m.km).toLocaleString()} km</p>
+    <div class="brRows">
+      <div><b>Weather</b><span>${esc(wxText(wx))}. ${m.legs.length > 2 ? 'On the first leg' : 'On this route'} it's ${windTxt}.${sky ? '<br>' + sky : ''}${wx.note ? '<br>' + esc(wx.note) : ''}</span></div>
+      <div><b>Your plane</b><span>${r ? (r.ok ? '<b style="color:var(--ok)">Should make it</b> (' + esc(r.text) + ')' : '<b style="color:var(--bad)">Probably can\'t make it</b>: ' + esc(r.text) + '. Change it in the Hangar, or try anyway.') : 'Checking…'}</span></div>
+      <div><b>Pay</b><span>${pay}</span></div>
+    </div>
+    ${todRow()}${mapRowHtml()}
+    <div class="row2"><button class="go" id="brGo">Take off</button><button id="brNo">Back</button></div>`;
+}
+$('brief').addEventListener('click', e => {
+  if (e.target.id === 'brief' || e.target.id === 'brNo') return closeBrief();
+  if (e.target.id === 'brGo') { const id = briefId; closeBrief(); return startFlight(id); }
+  const dp = e.target.closest('[data-dep]'); if (dp) { departId = dp.dataset.dep; lsSet('bf-depart', departId); renderBrief(); return; }
+  if (e.target.closest('[data-retry-map]')) { TER.failed = ''; loadTerrain(); renderBrief(); return; }
+  const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); renderBrief(); }
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('brief').classList.contains('on')) { e.preventDefault(); e.stopImmediatePropagation(); closeBrief(); } }, true);
 function renderMissions() {
   renderTop();
   const cv = $('chart'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   // fit the region from Toronto to Cape Breton, or just the Maritimes for a short hop
-  const hopSel = (missionOf(selMission) || {}).hop;
+  const hopSel = mTab !== 'long';
   const [lw, le, ls, ln] = hopSel ? [-67.6, -59.4, 43.2, 47.6] : [-81.5, -59, 42.3, 49.5];
   const sx = W / ((le - lw) * KX), sy = H / ((ln - ls) * KY), k = Math.min(sx, sy);
   const ox = (W - (le - lw) * KX * k) / 2, oy = (H - (ln - ls) * KY * k) / 2;
@@ -825,35 +869,37 @@ function renderMissions() {
   });
   ctx.font = '700 26px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle';
   Object.values(AIR).forEach(a => { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = '#0b2533'; ctx.textAlign = a.la || 'left'; ctx.fillText(a.name, x + (a.lx || 12), y + (a.ly || -14)); ctx.textAlign = 'left'; });
-  const pref = mapPref(), mapState = TER.ready ? 'ready' : TER.failed ? 'could not load, so flights use the chart. <button data-retry-map>Try again</button><br><span class="maperr">Reason: ' + esc(TER.failed) + '</span>' : 'loading…';
-  const mapRow = TER.available ? `<div class="maprow"><span>Map in flight</span><button data-map="sat" aria-pressed="${pref !== 'chart'}">Satellite</button><button data-map="chart" aria-pressed="${pref === 'chart'}">Chart (faster)</button><small>${pref === 'chart' ? 'Simple chart map: best for slow computers or weak Wi-Fi.' : 'Satellite photos and real hills: ' + mapState}</small></div>` : '';
-  const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">The arrow shows where the wind blows to. ${wxEffect()}</small></span></div>`;
+  const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">The arrow shows where the wind blows to.</small></span></div>`;
   loadHopBests();
-  const hopCards = `<h3 class="mhead">Short hops <small>20 to 60 minutes · race your classmates' ghosts</small></h3>` + HOPS.map(mm => {
-    const done = G.done.includes(mm.id), r = est && estKey === keyOf(G.build) ? reachOf(mm) : null, s = P.stats(G.build);
-    const lock = DEMO && !DEMO_MISSIONS.has(mm.id), canFly = !lock && !s.problems.length && s.cost <= budget();
+  const s = P.stats(G.build), rOf = mm => est && estKey === keyOf(G.build) ? reachOf(mm) : null;
+  const hopsOn = mTab !== 'long';
+  const tabsRow = `<div class="mtabs"><button data-mt="hops" aria-pressed="${hopsOn}">Short hops <small>${HOPS.length} · 20 to 60 min</small></button><button data-mt="long" aria-pressed="${!hopsOn}">Road to Toronto <small>${MISSIONS.length} · one at a time</small></button></div>`;
+  const lockedCard = (mm, why) => `<div class="mission locked ${mm.hop ? 'hop' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)} <small>${mm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(mm.km).toLocaleString()} km</small></h3><span class="st lock">🔒 ${esc(why)}</span></div></div>`;
+  const hopCards = `<p class="dim mnote">Race your classmates' ghosts. Each first finish pays ${money(HOP_BONUS)}.</p>` + HOPS.map(mm => {
+    const done = G.done.includes(mm.id), r = rOf(mm);
+    if (DEMO && !DEMO_MISSIONS.has(mm.id)) return lockedCard(mm, 'Sign in to fly this hop');
+    const canFly = !s.problems.length && s.cost <= budget();
     const mine = (G.hopBest || {})[mm.id], cb = hopBests[mm.id];
     const times = [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ');
     return `<div class="mission hop ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)} <small>${esc(AIR[mm.legs[0]].name)} → ${esc(AIR[mm.legs[1]].name)}</small></h3><p>${Math.round(mm.km)} km · ${esc(mm.blurb)}</p>
-      <span class="st ${done ? 'ok' : lock ? 'lock' : ''}">${lock ? 'Sign in to fly this hop' : (done ? '✓ Done' : 'First finish pays ' + money(HOP_BONUS)) + (r && !r.ok ? ' · Your plane: ' + esc(r.text) : '')}${times ? ' · ' + times : ''}</span></div>
+      <span class="st ${done ? 'ok' : ''}">${done ? '✓ Done' : 'First finish pays ' + money(HOP_BONUS)}${r && !r.ok ? ' · Your plane: ' + esc(r.text) : ''}${times ? ' · ' + times : ''}</span></div>
       <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
-  }).join('') + `<h3 class="mhead">Missions <small>the long road to Toronto, one at a time</small></h3>`;
-  $('mlist').innerHTML = wxRow + todRow() + mapRow + `<p class="tip freeTip">Just want to fly around or meet classmates in the air? Try the <button class="linkBtn" data-goto="free">Free fly</button> tab.</p>` + hopCards + MISSIONS.map((mm, i) => {
-    const unlocked = !DEMO && (i === 0 || G.done.includes(MISSIONS[i - 1].id)), done = G.done.includes(mm.id);
-    const r = est && estKey === keyOf(G.build) ? reachOf(mm) : null;
-    const s = P.stats(G.build), canFly = unlocked && !s.problems.length && s.cost <= budget();
+  }).join('');
+  const longCards = MISSIONS.map((mm, i) => {
+    const unlocked = !DEMO && (i === 0 || G.done.includes(MISSIONS[i - 1].id)), done = G.done.includes(mm.id), r = rOf(mm);
+    if (!unlocked) return lockedCard(mm, DEMO ? 'Sign in for the long missions' : 'Finish ' + MISSIONS[i - 1].name + ' first');
+    const canFly = !s.problems.length && s.cost <= budget();
     return `<div class="mission ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)}</h3><p>${Math.round(mm.km).toLocaleString()} km · ${esc(mm.blurb)}</p>
-      <span class="st ${done ? 'ok' : unlocked ? '' : 'lock'}">${DEMO ? 'Sign in for the long missions' : done ? '✓ Completed' : unlocked ? (r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…') : 'Locked: finish the mission above first'}${!done && unlocked ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
+      <span class="st ${done ? 'ok' : ''}">${done ? '✓ Completed' : r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…'}${!done ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
       <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
-  }).join('') + (P.stats(G.build).cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
+  }).join('');
+  $('mlist').innerHTML = wxRow + tabsRow + (hopsOn ? hopCards : longCards) + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
+  if (briefId && $('brief').classList.contains('on') && !briefR) renderBrief();
   scheduleEstimate();
 }
 // ---------- Free fly: its own tab ----------
 function renderFree() {
   renderTop();
-  const pref = mapPref(), mapState = TER.ready ? 'ready' : TER.failed ? 'could not load, so flights use the chart. <button data-retry-map>Try again</button><br><span class="maperr">Reason: ' + esc(TER.failed) + '</span>' : 'loading…';
-  const mapRow = TER.available ? `<div class="maprow"><span>Map in flight</span><button data-map="sat" aria-pressed="${pref !== 'chart'}">Satellite</button><button data-map="chart" aria-pressed="${pref === 'chart'}">Chart (faster)</button><small>${pref === 'chart' ? 'Simple chart map: best for slow computers or weak Wi-Fi.' : 'Satellite photos and real hills: ' + mapState}</small></div>` : '';
-  const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''}</span></div>`;
   const sF = P.stats(G.build), canFree = !sF.problems.length;
   const here = id => peers.filter(pr => pr.presence && pr.presence.f && pr.presence.f.m === 'free' && !(pr.isMe && pr.sameTab) && nearestAir(pr.presence.f.x, pr.presence.f.y).id === id).length;
   const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record, or pick the same airport as your friends to fly together.${sF.cost > budget() ? ' <b>Test flights work even before you can afford the plane.</b>' : ''}</p>
@@ -863,7 +909,7 @@ function renderFree() {
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
     <span class="st">${sp ? 'My spot: <b>' + esc(sp.name || 'Home') + '</b> · saved on this computer only' : 'Saved on this computer only, never shared'}</span></div></div>`;
-  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no time limit</small></h2>` + wxRow + skyRow() + todRow() + mapRow + freeCard + spotCard;
+  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no time limit</small></h2>` + freeCard + `<div class="fset"><h3>Flight settings</h3>${skyRow()}${todRow(true)}${mapRowHtml()}</div>` + spotCard;
 }
 function listClick(e) {
   const again = () => screen === 'free' ? renderFree() : renderMissions();
@@ -871,7 +917,8 @@ function listClick(e) {
   const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); return again(); }
   const dp = e.target.closest('[data-dep]'); if (dp) { departId = dp.dataset.dep; lsSet('bf-depart', departId); return again(); }
   const fs = e.target.closest('[data-fsky]'); if (fs) { freeSky = fs.dataset.fsky; lsSet('bf-freesky', freeSky); return again(); }
-  const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return startFlight(f.dataset.fly);
+  const mt = e.target.closest('[data-mt]'); if (mt) { mTab = mt.dataset.mt; try { localStorage.setItem('bf-mtab', mTab); } catch (er) { } return renderMissions(); }
+  const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return openBrief(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
   if (e.target.closest('[data-spot]')) return openSpotMap();
   const g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto);
@@ -1302,12 +1349,13 @@ function showDebrief(res, note, bonus, rec) {
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
-    <div class="charts" id="dbCharts"></div>
     ${success ? '' : '<p class="dim" style="margin:0;font-size:14px">Your plane is back in the hangar, undamaged.</p>'}
-    <div class="row2"><button class="go" id="dbAgain">${success ? (F.m.hop ? 'Pick another flight' : 'Next mission') : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>`;
+    <div class="row2"><button class="go" id="dbAgain">${success ? (F.m.hop ? 'Pick another flight' : 'Next mission') : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>
+    ${km >= 2 && F.log.length >= 3 ? '<details class="dbMore"><summary>📈 See your flight graphs (altitude, speed, fuel)</summary><div class="charts" id="dbCharts"></div></details>' : ''}`;
   $('debrief').classList.add('on');
-  drawFlightCharts($('dbCharts'), F.log, { tank: s.T.L, end: success ? '' : res });
-  $('dbAgain').onclick = () => { closeFlight(); const i = MISSIONS.findIndex(m => m.id === F.m.id); if (success && F.m.hop) show('missions'); else if (success && i < MISSIONS.length - 1) { selMission = MISSIONS[i + 1].id; show('missions'); } else startFlight(F.m.id); };
+  const more = $('dbBox').querySelector('.dbMore'), logNow = F.log, tankL = s.T.L;
+  if (more) more.addEventListener('toggle', () => { if (more.open && !more.dataset.drawn) { more.dataset.drawn = 1; drawFlightCharts($('dbCharts'), logNow, { tank: tankL, end: success ? '' : res }); } });
+  $('dbAgain').onclick = () => { closeFlight(); const i = MISSIONS.findIndex(m => m.id === F.m.id); if (success && F.m.hop) show('missions'); else if (success && i < MISSIONS.length - 1) { selMission = MISSIONS[i + 1].id; mTab = 'long'; show('missions'); } else startFlight(F.m.id); };
   $('dbHangar').onclick = () => { closeFlight(); show('hangar'); };
   $('dbSchool').onclick = () => { closeFlight(); show('school'); };
   $('dbAgain').focus();
@@ -1898,13 +1946,13 @@ function sunAlt(clock, lon) {
 }
 const flightClock = () => (F && F.clock0 !== undefined ? F.clock0 : 6) + (F ? F.t : 0) / 3600;
 const planeLon = () => fromXY(F.st.x, F.st.y)[0];
-function todRow() {
+function todRow(free) {
   const d = departOf();
-  return `<div class="maprow todrow"><span>Take off</span>${DEPARTS.map(x => `<button data-dep="${x.id}" aria-pressed="${x.id === d.id}">${x.icon} ${x.name} <small>${hhmm(x.h)}</small></button>`).join('')}<small>${esc(d.note)}</small></div>`;
+  return `<div class="maprow todrow"><span>Take off</span>${DEPARTS.map(x => `<button data-dep="${x.id}" aria-pressed="${x.id === d.id}">${x.icon} ${x.name} <small>${hhmm(x.h)}</small></button>`).join('')}${free ? '' : `<small>${esc(d.note)}</small>`}</div>`;
 }
 function skyRow() {
-  const t = todayWeather().sky || 'clear';
-  return `<div class="maprow skyrow"><span>Weather</span>${[['today', "Today's: " + SKIES[t]], ['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Thunderstorms']].map(([k, n]) => `<button data-fsky="${k}" aria-pressed="${freeSky === k}">${esc(n)}</button>`).join('')}<small>Free fly costs nothing, so practise in any weather.</small></div>`;
+  const w = todayWeather();
+  return `<div class="maprow skyrow"><span>Weather</span>${[['today', "Today's weather"], ['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Thunderstorms']].map(([k, n]) => `<button data-fsky="${k}" aria-pressed="${freeSky === k}">${esc(n)}</button>`).join('')}<small>${freeSky === 'today' ? esc(wxText(w)) + '.' + (w.note ? ' ' + esc(w.note) : '') : 'Practice weather, with today\'s wind. Free fly costs nothing, so try anything.'}</small></div>`;
 }
 // Storm cells for this flight: the same for everyone flying the same route on the same day.
 // They sit along the route (some right on it, so you have to fly around), never on top of an airport,
@@ -2496,7 +2544,7 @@ function startDemo() {
   G = fresh(); G.name = 'Demo pilot'; G.earned = 1900; G.build = sanitizeBuild(G.build);
   document.body.classList.add('demo');
   $('signin').classList.remove('on');
-  if (!$('demoBar')) { const d = document.createElement('div'); d.id = 'demoBar'; d.innerHTML = '<span>DEMO: nothing is saved. Some missions and the Class tab are locked.</span><button type="button" id="demoOut">Sign in</button>'; document.body.appendChild(d); $('demoOut').onclick = () => { if (F) closeFlight(); showSignIn(); }; }
+  if (!$('demoBar')) { const d = document.createElement('div'); d.id = 'demoBar'; d.title = 'Nothing is saved in the demo. Some missions, the advanced wind tunnel and the Class tab are locked.'; d.innerHTML = '<span>DEMO · nothing saved</span><button type="button" id="demoOut">Sign in</button>'; $('bar').insertBefore(d, $('cash')); $('demoOut').onclick = () => { if (F) closeFlight(); showSignIn(); }; }
   document.querySelector('#tabs [data-s="class"]').classList.add('locked');
   TN.refresh(); renderAll(); show('school'); maybeGuide(true);
 }
@@ -2506,7 +2554,7 @@ const DEMO_Q_LIMIT = 8;
 const GUIDE = [
   { tab: 'school', title: 'Earn money in Ground school', text: 'Answer 3 questions. Each right answer pays for plane parts.', done: () => Object.keys(G.qs).length >= 3 },
   { tab: 'hangar', title: 'Build your plane in the Hangar', text: 'Drag the wingspan slider and watch the numbers change: stall speed, range, take-off run.', done: () => !!G.guideBuilt },
-  { tab: 'missions', title: 'Fly your first hop', text: 'In Missions, pick the Valley hop (Halifax to Greenwood) and press Fly. W is throttle, hold ↑ to take off.', done: () => G.flights.length > 0 || !!(F && F.live) },
+  { tab: 'missions', title: 'Fly your first hop', text: 'In Missions, pick the Valley hop (Halifax to Greenwood), press Fly, then Take off. W is throttle, hold ↑ to take off.', done: () => G.flights.length > 0 || !!(F && F.live) },
 ];
 let guideOn = false;
 function maybeGuide(demo) {

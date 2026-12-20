@@ -49,10 +49,18 @@ In flight, the ground can be real satellite photos over real hills (CesiumJS wit
 3. Paste it into `js/config.js` as `cesiumToken: '...'`.
 
 How it behaves:
-- Students choose **Map in flight: Satellite or Chart (faster)** on the Missions screen. Chart is the original low-poly map, and it is the better choice for slow Chromebooks or weak Wi-Fi.
+- Students choose **Map: Satellite or Chart (faster)** in the pre-flight briefing (after pressing Fly on a mission) or in Free fly's flight settings. Chart is the original low-poly map, and it is the better choice for slow Chromebooks or weak Wi-Fi.
 - If the satellite map can't load (no token, no internet, a filter blocks `cdn.jsdelivr.net`, `api.cesium.com` or `assets.ion.cesium.com`), flights fall back to the chart map automatically.
 - With real terrain, altitude is measured from sea level. The HUD adds "m above ground", a "Terrain ahead!" warning, and the autopilot never holds lower than 300 m above the hills.
 - The Cesium and Bing credits line at the bottom of the screen is required by their terms, so leave it visible.
+
+## How the screens are laid out
+
+- **The tabs follow the game:** 1 Ground school (earn money), 2 Hangar (build), 3 Missions (fly). After a divider come the sandboxes, Wind tunnel and Free fly, then Class. The demo badge and Sign in button sit in the top bar.
+- **Hangar:** the plane, its cost and a **Fly →** button come first, then "Can it make it?" for each mission, then the numbers. The physics notes for wings and shape fold away under **Why?** (warnings, like a wing too small for the weight, always show). The challenges and records list is folded under "Show all challenges and records", with a one-line summary above it.
+- **Missions:** two small tabs, Short hops and Road to Toronto. Locked flights show as one short line. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
+- **Debrief:** what happened, the tip, the bills and the buttons come first. The altitude, speed and fuel graphs are behind "See your flight graphs" (and left out for flights under 2 km).
+- **Free fly:** pick an airport first; weather, take-off time and map sit together under Flight settings.
 
 ## Saved planes and the records board
 
@@ -79,7 +87,7 @@ How it behaves:
 
 - **Weather of the day.** Each day has its own wind (mostly westerlies, sometimes calm, easterly or gusty), the same for everyone in the class. Students see it on the Missions screen, with what it means for the trip to Toronto. Windsocks and wind turbines in the game point and spin with it.
 - **Rain and thunderstorms.** Some days bring rain or thunderstorms (the teacher can also pick the sky). In rain, cloud closes in, visibility drops, the radar shows green, and a solid layer of cloud tops out at 4,000 m: planes that can breathe up there can climb out into the sunshine. On a thunderstorm day, towering storm clouds sit along each route, never within about 26 km of an airport. They drift with the wind and grow and die over about 90 minutes, like real ones. The radar shows them in green, yellow and red. Flying close gives a warning ("pilots stay about 20 km away") and slows time warp. Inside, the bumps are violent and the air rises and sinks hard. Staying in the red core for a while brings a one-time hail repair bill (missions only). Lightning flashes, and the thunder arrives later the farther away the storm is (sound travels about 1 km every 3 seconds), so students can count the seconds to find the distance.
-- **Time of day.** On the Missions and Free fly tabs, students pick a take-off time: before sunrise (04:45), morning (08:00), sunset (20:30) or night (22:30). It is the longest day of the year: in Halifax the sun rises about 05:30 and sets about 21:00, and about an hour later on the clock in Toronto. At night the sky is dark with stars, and town lights, runway lights, airport labels and the glowing landing rings show the way. Sunrise and sunset paint the sky orange. Missions no longer end at sunset; instead a flight must finish within a 15-hour working day. On the satellite map, Cesium lights the land by the real sun.
+- **Time of day.** In the pre-flight briefing and in Free fly's flight settings, students pick a take-off time: before sunrise (04:45), morning (08:00), sunset (20:30) or night (22:30). It is the longest day of the year: in Halifax the sun rises about 05:30 and sets about 21:00, and about an hour later on the clock in Toronto. At night the sky is dark with stars, and town lights, runway lights, airport labels and the glowing landing rings show the way. Sunrise and sunset paint the sky orange. Missions no longer end at sunset; instead a flight must finish within a 15-hour working day. On the satellite map, Cesium lights the land by the real sun.
 - **Free fly weather.** Free fly can use today's weather or any sky (clear, rain, thunderstorms) for practice, since it costs nothing.
 - **Design challenges.** Two new ones rotate in automatically every Monday, such as "Longest range costing $3,000 or less" or "Fastest plane with the Pod body". Saved planes that fit the rules enter automatically, and the Hangar shows where the current design would rank.
 - **Teacher panel** (Class tab, teachers only): set the weather yourself (direction, speed, how bumpy, the sky, and a note) or leave it automatic, and write your own challenges (rank by any record, limit the budget, body or engine). Press "Save for the class". Students see the change within a minute.
@@ -128,7 +136,7 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
 
 ## Short hops, ghost races and in-flight events
 
-- **Short hops** (Missions tab, at the top): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They are open from the start, and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
+- **Short hops** (Missions tab, the "Short hops" list; the long missions are under "Road to Toronto"): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They are open from the start, and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
 - **Ghost races**: each finished hop saves the flight path. Next time the fastest classmate's ghost (and your own best) flies alongside, see-through, and the top bar shows how far ahead or behind you are. The debrief says whether you beat it. The hop cards show your best time and the class best.
 - **In-flight events**: once per flight, something happens part-way: carburettor icing, a stronger headwind, a red alternator light, rough air, or ice on the wings. The game pauses and asks what to do. A good choice pays $40; a poor one costs fuel or a repair bill, with an explanation either way. Teachers see the choices in the data.
 

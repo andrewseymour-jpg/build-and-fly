@@ -243,7 +243,7 @@ body:has(#fly.on) #guide{display:none}
 .linkBtn{background:none;border:0;color:inherit;text-decoration:underline;justify-self:start;padding:0;min-height:0;cursor:pointer}
 .sgDemo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #ffffff22;padding-top:12px}.sgDemo span{font-size:14px}
 .sgPriv{margin:0;font-size:13px}
-#demoBar{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:50;background:#ffd23f;color:#0b2533;font-weight:700;border-radius:20px;padding:6px 14px;font-size:14px;box-shadow:0 2px 10px #0006;display:flex;gap:10px;align-items:center}
+#demoBar{background:#ffd23f;color:#0b2533;font-weight:700;border-radius:20px;padding:4px 6px 4px 12px;font-size:13px;display:flex;gap:8px;align-items:center;white-space:nowrap}
 #demoBar button{min-height:0;padding:3px 10px;font-size:13px}
 #tabs button.locked{opacity:.45}
 .acct{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.code{font-family:'Barlow Condensed',sans-serif;letter-spacing:.06em;font-size:1.15em;color:var(--sun)}
@@ -254,8 +254,37 @@ body:has(#fly.on) #guide{display:none}
 .fastNote{background:#5a3520;border-radius:10px;padding:8px 12px;margin:12px 0 0}
 .expl{list-style:none;padding:0;margin:0;display:grid;gap:6px;max-height:320px;overflow:auto}.expl li{background:var(--deep);border-radius:8px;padding:6px 10px;font-size:14px}.expl .ok{color:var(--ok)}.expl .bad{color:var(--bad)}
 .rosterBtns{display:flex;gap:6px;flex-wrap:wrap}.rosterBtns button{min-height:32px;padding:3px 10px;font-size:14px}
-#toast{position:fixed;left:50%;top:70px;transform:translate(-50%,-20px);opacity:0;transition:.25s;z-index:60;background:#0b2533;border:2px solid var(--sun);border-radius:12px;padding:10px 16px;max-width:min(90vw,560px);pointer-events:none}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);opacity:0;transition:.25s;z-index:60;background:#0b2533;border:2px solid var(--sun);border-radius:12px;padding:10px 16px;max-width:min(90vw,560px);pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#tabs .tn{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#ffffff22;font:700 12px Barlow,sans-serif;font-style:normal;margin-right:6px;vertical-align:1px}
+#tabs [aria-selected="true"] .tn{background:var(--sun);color:#0b2533}
+#tabs .tabSep{width:2px;align-self:stretch;margin:6px 6px;background:#ffffff26;border-radius:2px}
+details.whyF{margin-top:6px}
+.fset{background:var(--panel);border-radius:14px;padding:10px 12px 2px;margin:0 0 12px}.fset h3{margin:0 0 6px;font-size:18px}.fset .maprow{background:var(--deep);margin-bottom:8px}
+.dbMore>summary{cursor:pointer;color:#9fd0ea;font-weight:600;padding:4px 0}
+.dbMore .charts{margin-top:8px}
+.mtabs{display:flex;gap:8px;margin:0 0 10px}
+.mtabs button{flex:1;min-height:52px;border-radius:12px;border:2px solid transparent;background:var(--panel);color:#fff;font:700 18px "Barlow Condensed",Barlow,sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+.mtabs button small{font:500 12px Barlow,sans-serif;color:#cfe3ee}
+.mtabs button[aria-pressed="true"]{border-color:var(--sun);color:var(--sun)}
+.mnote{margin:0 0 8px;font-size:14px}
+.mission.locked{opacity:.6;padding-top:10px;padding-bottom:10px}
+.mission.locked h3{font-size:18px;margin:0}
+.brDlg{max-width:640px}
+.brRoute{margin:-6px 0 10px;color:#cfe3ee;font-weight:600}
+.brRows{display:grid;gap:8px;margin-bottom:12px}
+.brRows>div{display:grid;grid-template-columns:100px 1fr;gap:10px;background:var(--deep);border-radius:10px;padding:8px 12px;font-size:15px}
+.brRows b:first-child{color:#9fd0ea}
+.brDlg .maprow{background:var(--deep);margin-bottom:10px}
+.brDlg .row2 .go{min-width:160px}
+details.whyF>summary{cursor:pointer;color:#9fd0ea;font-size:14px;font-weight:600;list-style:none;display:inline-block;padding:2px 0}
+details.whyF>summary::-webkit-details-marker{display:none}
+details.whyF>summary::before{content:'ⓘ ';}
+details.whyF[open]>summary::before{content:'▾ '}
+details.whyF .tip{margin-top:6px}
+.rsMore>summary{cursor:pointer;color:#9fd0ea;font-weight:600;padding:6px 0}
+.readyRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.readyRow .go{min-height:40px;padding:6px 22px}
 .tnRake{font-size:14px;background:#0b2533;border-radius:8px;padding:8px 10px;margin:8px 0}
 .tnLegend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
 #tnInfo{margin:0;overflow:hidden;display:flex;flex-direction:column;gap:10px;min-height:0}
@@ -335,10 +364,11 @@ body:has(#fly.on) #guide{display:none}
 <header id="bar">
   <h1><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 2 21 14 32 18 21 20 19 31 17 26 15 31 13 20 2 18 13 14Z" fill="#ffd23f" stroke="#ff5a36" stroke-width="2" stroke-linejoin="round"/></svg>Build and fly</h1>
   <nav id="tabs" role="tablist">
-    <button role="tab" data-s="hangar" aria-selected="true">Hangar</button>
-    <button role="tab" data-s="school" aria-selected="false">Ground school</button>
+    <button role="tab" data-s="school" aria-selected="false"><i class="tn">1</i>Ground school</button>
+    <button role="tab" data-s="hangar" aria-selected="true"><i class="tn">2</i>Hangar</button>
+    <button role="tab" data-s="missions" aria-selected="false"><i class="tn">3</i>Missions</button>
+    <span class="tabSep" aria-hidden="true"></span>
     <button role="tab" data-s="tunnel" aria-selected="false">Wind tunnel</button>
-    <button role="tab" data-s="missions" aria-selected="false">Missions</button>
     <button role="tab" data-s="free" aria-selected="false">Free fly</button>
     <button role="tab" data-s="class" aria-selected="false">Class</button>
   </nav>
@@ -354,8 +384,8 @@ body:has(#fly.on) #guide{display:none}
       <div class="meter"><i id="costBar"></i></div>
       <div id="problems" class="dim" style="font-size:14px"></div>
     </div>
-    <div class="stats" id="stats"></div>
     <div class="reach" id="reach"></div>
+    <div class="stats" id="stats"></div>
     <div class="recstrip" id="recStrip"></div>
     <div class="recstrip" id="compare"></div>
   </div>
@@ -484,19 +514,20 @@ body:has(#fly.on) #guide{display:none}
   <p class="dim sgPriv" id="sgPriv">Your teacher sees your answers, flights and wind tunnel work to assess your learning. Only your first name is stored: no email.</p>
 </div></div>
 
+<div class="overlay" id="brief" role="dialog" aria-modal="true"><div class="dialog brDlg" id="brBox"></div></div>
 <div class="overlay" id="debrief"><div class="dialog" id="dbBox"></div></div>
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20r"></script>
-<script src="js/net.js?v=2026-12-20r"></script>
-<script src="js/terrain.js?v=2026-12-20r"></script>
-<script src="js/geo.js?v=2026-12-20r"></script>
-<script src="js/physics.js?v=2026-12-20r"></script>
-<script src="js/questions.js?v=2026-12-20r"></script>
-<script src="js/models.js?v=2026-12-20r"></script>
-<script src="js/sound.js?v=2026-12-20r"></script>
-<script src="js/tunnel.js?v=2026-12-20r"></script>
-<script src="js/main.js?v=2026-12-20r"></script>
+<script src="js/config.js?v=2026-12-20s"></script>
+<script src="js/net.js?v=2026-12-20s"></script>
+<script src="js/terrain.js?v=2026-12-20s"></script>
+<script src="js/geo.js?v=2026-12-20s"></script>
+<script src="js/physics.js?v=2026-12-20s"></script>
+<script src="js/questions.js?v=2026-12-20s"></script>
+<script src="js/models.js?v=2026-12-20s"></script>
+<script src="js/sound.js?v=2026-12-20s"></script>
+<script src="js/tunnel.js?v=2026-12-20s"></script>
+<script src="js/main.js?v=2026-12-20s"></script>
 </body>
 </html>
