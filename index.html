@@ -164,6 +164,18 @@ body:has(#fly.on) #guide{display:none}
 .lbtitle{margin:0 0 2px}.lbwhy{margin:0 0 6px}.lbhow{margin:0 0 10px;font-size:14px}.lbhow summary{cursor:pointer;color:var(--sun)}.lbhow p{margin:4px 0 0}
 .lbtable td.v{font-weight:700;color:var(--sun);white-space:nowrap}.lbtable tr.me td{background:#f5b3251f}.lbtable tr.me b{color:var(--sun)}.lbtable td:first-child{width:2.5em}
 .lb .mine{margin:10px 0 0}
+.lbtable tr.spec{cursor:pointer}.lbtable tr.spec:hover td,.lbtable tr.spec:focus td{background:#ffffff12}.specGo{color:var(--sun);font-size:13px;white-space:nowrap}
+.spDlg{max-width:760px;width:min(760px,94vw)}.spHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}#specX{min-height:0;padding:6px 12px}
+.spGrid{display:grid;grid-template-columns:minmax(180px,250px) 1fr;gap:18px;margin-top:12px;align-items:start}.spGrid h4{margin:0 0 6px}.spGrid h4+.spRows{margin-bottom:12px}
+.pf{width:100%;background:var(--deep);border-radius:12px;padding:8px}
+.spRows{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;font-size:14.5px}.spRows div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ffffff14;padding:3px 0}.spRows span{color:var(--dim)}
+@media (max-width:640px){.spGrid{grid-template-columns:1fr}.spRows{grid-template-columns:1fr}}
+#rankNotes{position:fixed;right:12px;top:76px;z-index:80;display:grid;gap:6px;width:260px;pointer-events:none}
+#rankNotes.inflight{top:auto;bottom:auto;top:min(300px,40vh);right:12px;width:212px}
+#rankNotes .rn{display:flex;gap:8px;align-items:center;background:#0b2533ee;border:2px solid var(--sun);border-radius:10px;padding:6px 10px;box-shadow:0 6px 18px #0006;animation:rnIn .35s ease-out;transition:opacity .6s,transform .6s}
+#rankNotes .rn.ch{border-color:#ffcd3c}#rankNotes .rn.out{opacity:0;transform:translateX(30px)}
+#rankNotes .ic{font-size:20px}#rankNotes .rn>div{min-width:0}#rankNotes b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#rankNotes small{display:block;font-size:12.5px;line-height:1.3;color:#dce8ee}#rankNotes small b{display:inline;color:var(--sun)}
+@keyframes rnIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
 .recstrip{background:var(--deep);border-radius:12px;padding:12px 14px;margin-top:12px}
 .rsh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}.rsh h3{margin:0;font-size:17px}.rsh small{font-size:13px}
 .rsb{margin:8px 0;font-size:14px}.rsb.ok{color:var(--ok)}.rsb.claim{background:rgba(255,205,60,.12);border-left:4px solid var(--sun);padding:8px 10px;border-radius:6px}
@@ -525,20 +537,21 @@ details.whyF .tip{margin-top:6px}
   <p class="dim sgPriv" id="sgPriv">Your teacher sees your answers, flights and wind tunnel work to assess your learning. Only your first name is stored: no email.</p>
 </div></div>
 
+<div class="overlay" id="spec" role="dialog" aria-modal="true" aria-label="Plane specs"><div class="dialog spDlg" id="specBox"></div></div>
 <div class="overlay" id="brief" role="dialog" aria-modal="true"><div class="dialog brDlg" id="brBox"></div></div>
 <div class="overlay" id="debrief"><div class="dialog" id="dbBox"></div></div>
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20t"></script>
-<script src="js/net.js?v=2026-12-20t"></script>
-<script src="js/terrain.js?v=2026-12-20t"></script>
-<script src="js/geo.js?v=2026-12-20t"></script>
-<script src="js/physics.js?v=2026-12-20t"></script>
-<script src="js/questions.js?v=2026-12-20t"></script>
-<script src="js/models.js?v=2026-12-20t"></script>
-<script src="js/sound.js?v=2026-12-20t"></script>
-<script src="js/tunnel.js?v=2026-12-20t"></script>
-<script src="js/main.js?v=2026-12-20t"></script>
+<script src="js/config.js?v=2026-12-20u"></script>
+<script src="js/net.js?v=2026-12-20u"></script>
+<script src="js/terrain.js?v=2026-12-20u"></script>
+<script src="js/geo.js?v=2026-12-20u"></script>
+<script src="js/physics.js?v=2026-12-20u"></script>
+<script src="js/questions.js?v=2026-12-20u"></script>
+<script src="js/models.js?v=2026-12-20u"></script>
+<script src="js/sound.js?v=2026-12-20u"></script>
+<script src="js/tunnel.js?v=2026-12-20u"></script>
+<script src="js/main.js?v=2026-12-20u"></script>
 </body>
 </html>

@@ -335,7 +335,7 @@ function classLists() {
   for (const c of cats) out[c.id] = [];
   for (const r of boardRows) {
     if (G.cls && r.cls !== G.cls) continue; if (r.n === G.name && r.cls === G.cls) continue; if (!r.rec) continue;
-    for (const c of cats) { const x = r.rec[c.id]; if (!x || !x.b) continue; if (c.ok && !c.ok(x.b)) continue; const v = c.flown ? +x.v : (recOf(x.b) || {})[c.key]; if (v && (!c.flown || v > 20)) out[c.id].push({ n: r.n, v }); }
+    for (const c of cats) { const x = r.rec[c.id]; if (!x || !x.b) continue; if (c.ok && !c.ok(x.b)) continue; const v = c.flown ? +x.v : (recOf(x.b) || {})[c.key]; if (v && (!c.flown || v > (c.min || 0))) out[c.id].push({ n: r.n, v }); }
   }
   return out;
 }
@@ -425,12 +425,12 @@ function renderRecStrip() {
       else if (held) { tag = '🏆 You hold the class record' + (pb ? ' · this beats it' : ''); claim = pb; }
       else if (live) { tag = 'Would be #' + rank + ' of ' + n + (pb ? ' · beats your best' : ''); claim = pb; }
       else if (pb) { tag = 'Beats your best'; claim = true; }
-      else if (myBest == null) { tag = 'Save it to set your first'; claim = true; }
+      else if (myBest == null) { tag = 'Fly it to set your first'; claim = true; }
       if (tag.startsWith('🏆')) cls = 'top'; else if (pb) cls = 'pb';
       if (claim && !isSaved) claims.push(c.name);
     }
     const bestTxt = live ? (best ? `Class best ${c.fmt(best.v)} (${esc(best.n)})` : 'No classmate has a record yet') : '';
-    const myTxt = myBest != null ? `your best ${c.fmt(myBest)}` : c.flown ? '' : c.ch ? 'no entry yet' : 'not saved yet';
+    const myTxt = myBest != null ? `your best ${c.fmt(myBest)}` : c.flown ? '' : c.ch ? 'no entry yet' : 'not flown yet';
     return `<div class="rs ${cls}${c.ch ? ' ch' : ''}"><span class="ic">${c.icon}</span><div class="rsm"><div class="rst"><b>${esc(c.name)}</b><span class="v">${esc(val)}</span></div>
       <small>${[bestTxt, myTxt].filter(Boolean).join(' · ')}${tag ? ` · <em>${esc(tag)}</em>` : ''}</small><small class="how">${esc(c.how)}</small></div></div>`;
   };
@@ -440,10 +440,10 @@ function renderRecStrip() {
   const canSave = !s.problems.length && s.cost <= budget();
   let banner = '';
   if (s.problems.length) banner = '<p class="rsb dim">Fix the problems above to see where this design would rank.</p>';
-  else if (isSaved) banner = '<p class="rsb ok">This design is saved, so it already counts on the records board.</p>';
-  else if (claims.length && canSave) banner = `<p class="rsb claim">${live ? 'This design would set a class record or beat your own best in ' : 'This design would be your best yet in '}<b>${esc(claims.slice(0, 3).join(', '))}</b>${claims.length > 3 ? ' and more' : ''}. <button id="claimBtn">Save it to claim</button></p>`;
-  else if (!canSave) banner = '<p class="rsb dim">Records count once a plane is saved, and you can only save a plane you can afford.</p>';
-  else banner = '<p class="rsb dim">Saved planes and planes that finish missions count on the records board in the Class tab.</p>';
+  else if (isSaved) banner = '<p class="rsb ok">This design has flown or is saved, so it already counts on the leaderboards.</p>';
+  else if (claims.length && canSave) banner = `<p class="rsb claim">${live ? 'This design would set a class record or beat your own best in ' : 'This design would be your best yet in '}<b>${esc(claims.slice(0, 3).join(', '))}</b>${claims.length > 3 ? ' and more' : ''}. Fly it to claim: it counts as soon as it lifts off.</p>`;
+  else if (!canSave) banner = '<p class="rsb dim">Records count once a plane flies, and you can only fly a plane you can afford.</p>';
+  else banner = '<p class="rsb dim">Every plane you fly counts on the Class leaderboards as soon as it lifts off.</p>';
   const openNow = box.querySelector('.rsMore') ? box.querySelector('.rsMore').open : false;
   box.innerHTML = `<div class="rsh"><h3>Challenges and records</h3><small class="dim">${live ? 'where this design would rank in ' + esc(G.cls || 'your class') : 'how this design compares with your saved planes'}</small></div>${banner}<details class="rsMore"${openNow ? ' open' : ''}><summary>Show all ${cats.length} challenges and records</summary><div class="rsl">${rows}</div></details>`;
 }
@@ -453,7 +453,10 @@ const CATS = [
   { id: 'alt', how: 'A body with oxygen or a pressurized cabin, an engine that keeps its power in thin air, and enough wing to hold you up there.', name: 'Highest altitude', icon: '🏔', fmt: v => Math.round(v).toLocaleString() + ' m', why: 'Highest it can still climb, limited by the cabin\'s oxygen. Thin air means less lift and less engine power.' },
   { id: 'value', how: 'Range for every dollar: cheap parts that go far, like a small engine with long wings and a big tank.', name: 'Best value', icon: '💰', fmt: v => v.toFixed(1) + ' km per $100', why: 'Range for the money: kilometres of range for every $100 the plane costs.' },
   { id: 'econ', how: 'Kilometres per litre: a light plane, a thrifty engine and long, efficient wings.', name: 'Fuel sipper', icon: '⛽', fmt: v => v.toFixed(1) + ' km/L', why: 'Most kilometres per litre of fuel at its most efficient cruise.' },
-  { id: 'course', how: 'Fly the 12 rings in Free fly. You need a plane that turns and climbs well.', name: 'Ring course', icon: '⭕', fmt: v => fmtT(v), low: true, flown: true, why: 'Fastest time through all 12 rings in Free fly, in game time (time-warp doesn\'t help). Tight turns reward nimble planes.' },
+  { id: 'course', how: 'Fly the 12 rings in Free fly. You need a plane that turns and climbs well.', name: 'Ring course', icon: '⭕', fmt: v => fmtT(v), low: true, flown: true, min: 20, why: 'Fastest time through all 12 rings in Free fly, in game time (time-warp doesn\'t help). Tight turns reward nimble planes.' },
+  { id: 'fspeed', how: 'Fly it! Level off or climb gently at full throttle and hold it. A dive doesn\'t count. Thrust, low drag and thin air up high all help.', name: 'Fastest flown', icon: '🚀', fmt: v => Math.round(v).toLocaleString() + ' km/h', flown: true, min: 30, why: 'Fastest airspeed actually flown and held for 5 seconds without diving, in any flight.' },
+  { id: 'falt', how: 'Fly it! Climb until the plane can\'t climb any more. You need oxygen or a pressurized cabin above 4,000 m.', name: 'Highest flown', icon: '🎈', fmt: v => Math.round(v).toLocaleString() + ' m', flown: true, min: 50, why: 'Highest altitude actually reached in flight, in any flight.' },
+  { id: 'fdist', how: 'Fly it! The long missions and a plane that sips fuel. Free fly tops up your tank, so it doesn\'t count here.', name: 'Longest flight', icon: '🧭', fmt: v => Math.round(v).toLocaleString() + ' km', flown: true, min: 1, why: 'Furthest flown in one mission or hop, on one tank of fuel you paid for.' },
   { id: 'roll', how: 'Lots of thrust for the weight and big wings, so it reaches lift-off speed quickly.', name: 'Shortest take-off', icon: '🛫', fmt: v => Math.round(v) + ' m', low: true, why: 'Shortest ground run to lift off. Big wings and lots of thrust for the weight win here.' },
 ];
 // ---------- Class settings from the teacher: weather and design challenges ----------
@@ -553,11 +556,13 @@ const fmtInc = i => (i > 0 ? '+' : i < 0 ? '−' : '') + Math.abs(i).toFixed(1) 
 function myPlanes() {
   const out = (G.saved || []).map(x => ({ n: x.name, b: x.build }));
   for (const m of ALLM) { const pv = (G.proven || {})[m.id]; if (pv) out.push({ n: 'Flew ' + m.name, b: pv.build }); }
+  for (const x of G.flownB || []) out.push({ n: x.n, b: x.b });
   return out;
 }
 function myRecords() {
   const out = {};
   if (G.course && G.course.t) out.course = { v: G.course.t, n: 'Ring course', b: shortBuild(sanitizeBuild(G.course.b)) };
+  for (const [id, x] of Object.entries(G.fly || {})) if (x && x.b) out[id] = { v: x.v, n: x.w ? ('Flown: ' + x.w).slice(0, 24) : 'Flown', b: x.b };
   for (const pl of myPlanes()) {
     const r = recOf(pl.b); if (!r) continue;
     for (const c of allCats()) { if (c.flown) continue; if (c.ok && !c.ok(pl.b)) continue; const v = r[c.key], cur = out[c.id]; if (!cur || (c.low ? v < cur.v : v > cur.v)) out[c.id] = { v, n: pl.n.slice(0, 24), b: shortBuild(sanitizeBuild(pl.b)) }; }
@@ -568,11 +573,12 @@ function savePlane(name) {
   const s = P.stats(G.build);
   if (s.problems.length || s.cost > budget()) return 'You can only save a plane that can fly and that you can afford.';
   name = (name || '').trim().slice(0, 24) || 'Plane ' + ((G.saved || []).length + 1);
+  checkRanks(true);
   G.saved = G.saved || [];
   const i = G.saved.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
   const entry = { name, build: Object.assign({}, G.build), at: Date.now() };
   if (i >= 0) G.saved[i] = entry; else { if (G.saved.length >= MAX_SAVED) return 'Your hangar holds ' + MAX_SAVED + ' saved planes. Delete one first.'; G.saved.push(entry); }
-  save(); return '';
+  save(); checkRanks(); return '';
 }
 function loadPlane(b) { G.build = sanitizeBuild(b); save(); renderHangar(); rebuildStagePlane(); }
 function lastProven() { let best = null; for (const k in (G.proven || {})) { const pv = G.proven[k]; if (!best || pv.at > best.at) best = Object.assign({ m: k }, pv); } return best; }
@@ -972,39 +978,151 @@ $('mlist').addEventListener('click', listClick);
 $('flist').addEventListener('click', listClick);
 
 // ---------- Class: leaderboard for everyone, results table for the teacher ----------
+// ---------- Planes enter the leaderboards by flying: no saving needed ----------
+// Every plane that lifts off is kept (G.flownB, the best ones survive the cap), so it counts on every design board.
+// The flown boards (FLY_CATS) update live in the air. Moving up any board pops a small note in the corner.
+const FLOWN_MAX = 30;
+function addFlown(b, where) {
+  if (DEMO) return;
+  const k = keyOf(sanitizeBuild(b)); G.flownB = G.flownB || [];
+  const sv = (G.saved || []).find(x => keyOf(sanitizeBuild(x.build)) === k);
+  const n = (sv ? sv.name : 'Flown: ' + where).slice(0, 24);
+  const i = G.flownB.findIndex(x => keyOf(sanitizeBuild(x.b)) === k);
+  if (i >= 0) G.flownB.splice(i, 1);
+  G.flownB.push({ n, b: shortBuild(sanitizeBuild(b)), at: Date.now() });
+  if (G.flownB.length > FLOWN_MAX) { // drop the oldest plane that isn't my best in any design record
+    const keep = new Set();
+    for (const c of CATS) { if (c.flown) continue; let best = null, bv = 0; for (const x of G.flownB) { const r = recOf(x.b); if (!r) continue; const v = r[c.id]; if (best === null || (c.low ? v < bv : v > bv)) { best = x; bv = v; } } if (best) keep.add(best); }
+    const j = G.flownB.findIndex(x => !keep.has(x)); G.flownB.splice(j >= 0 ? j : 0, 1);
+  }
+}
+// in-flight records: speed must be held for 5 s without diving; distance only counts when you pay for fuel (not free fly)
+const FLY_MARGIN = { fspeed: 1, falt: 10, fdist: 1 };
+function flyRec(id, v) {
+  G.fly = G.fly || {}; const cur = G.fly[id], cat = CATS.find(c => c.id === id);
+  if (v <= cat.min || (cur && v < cur.v + FLY_MARGIN[id])) return;
+  G.fly[id] = { v: Math.round(v), b: shortBuild(sanitizeBuild(G.build)), w: F.free ? 'Free fly' : F.m.name, at: Date.now() };
+  F.recDirty = true;
+}
+function flyTrack(st, dt) {
+  if (DEMO || !F.sp) return;
+  if (st.gam > -0.035) { F.sp.t += dt; F.sp.min = Math.min(F.sp.min, st.v); if (F.sp.t >= 5) { flyRec('fspeed', F.sp.min * 3.6); F.sp.t = 0; F.sp.min = Infinity; } }
+  else { F.sp.t = 0; F.sp.min = Infinity; }
+  flyRec('falt', st.h);
+  if (!F.free) flyRec('fdist', st.dist / 1000);
+}
+function flyTick() { // about once a second, outside the physics steps
+  if (!F || !F.recDirty || DEMO) return;
+  const now = performance.now(); if (now - (F.recCheck || 0) < 1000) return;
+  F.recCheck = now; F.recDirty = false; checkRanks();
+  if (now - (F.recSave || 0) > 30000) { F.recSave = now; save(); } // so classmates see it within a minute
+}
+function recStart() { if (DEMO) return; watchClassBoard(); F.sp = { t: 0, min: Infinity }; F.recSave = performance.now(); checkRanks(true); }
+function onTakeoff() { if (DEMO) return; addFlown(G.build, F.free ? 'Free fly' : F.m.name); checkRanks(); F.recSave = performance.now(); save(); }
+// my place on every board; a note when I move up (only when my own entry changed, so a classmate leaving doesn't count)
+let rankSeen = null;
+const tieRank = (c, list, v) => 1 + list.filter(x => c.fmt(x.v) !== c.fmt(v) && (c.low ? x.v < v : x.v > v)).length; // equal shown values share a place
+function checkRanks(quiet) {
+  if (DEMO || !G.name) return;
+  const mine = myRecords(), now = {}, notes = [];
+  for (const c of allCats()) {
+    const list = lbList(c, mine), i = list.findIndex(x => x.me); if (i < 0) continue;
+    const me = list[i], before = rankSeen && rankSeen[c.id], rank = tieRank(c, list, me.v);
+    now[c.id] = { r: rank, v: me.v };
+    if (quiet || !rankSeen || (before && me.v === before.v)) continue;
+    const better = before ? (c.low ? me.v < before.v : me.v > before.v) : true;
+    if (!better) continue;
+    const solo = list.length === 1, below = list[i + 1];
+    if (!before) notes.push({ c, t: solo ? `New record: ${c.fmt(me.v)}` : `You're on the board at <b>#${rank}</b> of ${list.length}` });
+    else if (rank < before.r) notes.push({ c, t: `Up to <b>#${rank}</b> of ${list.length}${below && !below.me && tieRank(c, list, below.v) > rank ? ' · passed ' + esc(below.n) : ''}` });
+    else if (solo) notes.push({ c, t: `New best: ${c.fmt(me.v)}`, quiet: true });
+  }
+  rankSeen = now;
+  // the flown boards improve every few seconds while you're alone on them: only say so in a class, or now and then
+  const show = notes.filter(n => !n.quiet || !rankNoteT[n.c.id] || performance.now() - rankNoteT[n.c.id] > 60000);
+  if (show.length > 2) { // a new plane lands on lots of boards at once: one note, not a stack
+    const best = show.map(n => ({ n, r: now[n.c.id].r })).sort((a, b) => a.r - b.r);
+    rankNote({ id: 'many', icon: '🏆', name: 'On ' + show.length + ' leaderboards' }, best.slice(0, 6).map(x => `<span title="${esc(x.n.c.name)}">${x.n.c.icon} <b>#${x.r}</b></span>`).join(' &nbsp;') + (show.length > 6 ? ' …' : '') + '<br>See them in the Class tab.');
+  } else show.forEach(n => rankNote(n.c, n.t));
+}
+const rankNoteT = {};
+function rankNote(c, html) {
+  let box = $('rankNotes');
+  if (!box) { box = document.createElement('div'); box.id = 'rankNotes'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+  box.classList.toggle('inflight', !!(F && F.live));
+  rankNoteT[c.id] = performance.now();
+  const d = document.createElement('div'); d.className = 'rn' + (c.ch ? ' ch' : '');
+  d.innerHTML = `<span class="ic">${c.icon}</span><div><b>${esc(c.name)}</b><small>${html}</small></div>`;
+  box.prepend(d); while (box.children.length > 3) box.lastChild.remove();
+  setTimeout(() => d.classList.add('out'), 5500); setTimeout(() => d.remove(), 6200);
+}
 // ---------- Class leaderboards: one tab per record and challenge, each with the full ranked list ----------
 let lbTab = (() => { try { return localStorage.getItem('bf-lbtab') || 'overall'; } catch (e) { return 'overall'; } })();
-function lbList(c) {
+function lbList(c, mine) {
   // everyone in the class (the board) plus me, with every number recomputed from the saved build
   const entries = [];
   for (const r of boardRows) { if (G.cls && r.cls !== G.cls) continue; if (r.n === G.name && r.cls === G.cls) continue; if (r.rec) entries.push({ n: r.n, rec: r.rec }); }
-  entries.push({ n: G.name || 'You', rec: myRecords(), me: true });
+  entries.push({ n: G.name || 'You', rec: mine || myRecords(), me: true });
   const list = [];
-  for (const e of entries) { const x = e.rec && e.rec[c.id]; if (!x || !x.b) continue; if (c.flown) { if (+x.v > 20) list.push({ n: e.n, me: e.me, v: +x.v, plane: '', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n: e.n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
+  for (const e of entries) { const x = e.rec && e.rec[c.id]; if (!x || !x.b) continue; if (c.flown) { if (+x.v > (c.min || 0)) list.push({ n: e.n, me: e.me, v: +x.v, plane: x.n || '', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n: e.n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
   return list.sort((a, b) => c.low ? a.v - b.v : b.v - a.v);
 }
+let lbCur = null;
+// A plane's spec card: everything about the build, so classmates can see what earned the spot
+function planform(b, s) {
+  // top view, 1 unit = 1 m, nose up
+  const F = s.F, half = b.span / 2, sw = Math.tan((b.sweep || 0) * Math.PI / 180), len = F.len, wid = Math.max(0.6, F.wid), wy = len * 0.38, c = b.chord;
+  const tS = Math.sqrt(s.St * 4.5), tc = s.St / tS, ty = len - tc - 0.05;
+  const W = Math.max(b.span, len) * 1.15, H = Math.max(len, wy + half * sw + c) * 1.2;
+  const nose = 0.12 + 0.3 * (b.nose === undefined ? 0.5 : b.nose);
+  const pt = M.PAINTS.find(p => p.id === b.paint) || M.PAINTS[0], col = '#' + ('00000' + (+pt.main || 0xd9e7ef).toString(16)).slice(-6);
+  return `<svg class="pf" viewBox="${-W / 2} ${-H * 0.12} ${W} ${H * 1.06}" role="img" aria-label="Top view of the plane">
+    <path d="M${-half} ${wy + half * sw} L0 ${wy} L${half} ${wy + half * sw} L${half} ${wy + half * sw + c} L0 ${wy + c} L${-half} ${wy + half * sw + c} Z" fill="${col}" stroke="#0b2533" stroke-width="${W / 150}"/>
+    <path d="M${-tS / 2} ${ty} L${tS / 2} ${ty} L${tS / 2} ${ty + tc} L${-tS / 2} ${ty + tc} Z" fill="${col}" stroke="#0b2533" stroke-width="${W / 150}"/>
+    <path d="M0 0 Q${wid / 2} ${len * nose * 0.5} ${wid / 2} ${len * nose} L${wid / 3} ${len} L${-wid / 3} ${len} L${-wid / 2} ${len * nose} Q${-wid / 2} ${len * nose * 0.5} 0 0 Z" fill="#f4f7f9" stroke="#0b2533" stroke-width="${W / 150}"/>
+    <line x1="${-half}" x2="${half}" y1="${-H * 0.04}" y2="${-H * 0.04}" stroke="#ffd23f" stroke-width="${W / 200}"/><text x="0" y="${-H * 0.06}" fill="#ffd23f" font-size="${W / 22}" text-anchor="middle">${b.span} m</text></svg>`;
+}
+function openSpec(c, x) {
+  if (!x || !x.b) return;
+  const b = sanitizeBuild(x.b), s = P.stats(b), r = recOf(b) || {};
+  const row = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+  const noseT = s.nose >= 0.7 ? 'long and pointed' : s.nose <= 0.3 ? 'short and blunt' : 'standard';
+  const tailT = s.tailK >= 1.15 ? 'large (' + Math.round(s.tailK * 100) + ' %)' : s.tailK <= 0.85 ? 'small (' + Math.round(s.tailK * 100) + ' %)' : 'standard';
+  $('specBox').innerHTML = `<div class="spHead"><div><h2 style="margin:0">${c.icon} ${esc(x.n)}${x.me ? ' (you)' : ''}</h2><p class="dim" style="margin:2px 0 0">${esc(c.name)}: <b style="color:var(--sun)">${esc(c.fmt(x.v))}</b>${x.plane ? ' · "' + esc(x.plane) + '"' : ''}</p></div><button id="specX" aria-label="Close">✕</button></div>
+    <div class="spGrid">${planform(b, s)}
+    <div><h4>The design</h4><div class="spRows">${row('Body', esc(s.F.name))}${row('Engine', esc(s.E.name))}${row('Wingspan', b.span + ' m')}${row('Wing chord', b.chord + ' m')}${row('Wing area', s.S.toFixed(1) + ' m²')}${row('Aspect ratio', s.AR.toFixed(1))}${row('Wing angle', fmtInc(s.inc))}${row('Sweep', Math.round(s.sweep) + '°')}${row('Nose', noseT)}${row('Tail', tailT)}${row('Fuel tank', s.T.L + ' L')}${row('Autopilot', b.ap ? 'yes' : 'no')}</div>
+    <h4>What it can do</h4><div class="spRows">${row('Cost', money(s.cost))}${row('Take-off weight', Math.round(s.mtow).toLocaleString() + ' kg')}${row('Stall speed', Math.round(s.vStall * 3.6) + ' km/h')}${r.speed ? row('Top speed', r.speed.toLocaleString() + ' km/h') : ''}${r.range ? row('Range', r.range.toLocaleString() + ' km') : ''}${r.alt ? row('Ceiling', r.alt.toLocaleString() + ' m') : ''}${r.econ ? row('Fuel economy', r.econ + ' km/L') : ''}${r.roll ? row('Take-off run', r.roll + ' m') : ''}</div></div></div>
+    <p class="dim" style="margin:10px 0 0;font-size:13.5px">${esc(c.how)}</p>`;
+  $('spec').classList.add('on'); $('specX').focus();
+}
+const closeSpec = () => $('spec').classList.remove('on');
+$('classBox').addEventListener('keydown', e => { const sp = e.target.closest && e.target.closest('[data-spec]'); if (sp && lbCur && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openSpec(lbCur.c, lbCur.list[+sp.dataset.spec]); } });
+$('spec').addEventListener('click', e => { if (e.target.id === 'spec' || e.target.id === 'specX') closeSpec(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('spec').classList.contains('on')) { e.stopPropagation(); closeSpec(); } }, true);
 const medal = i => ['🥇', '🥈', '🥉'][i] || String(i + 1);
 function leaderboardsPanel(hasSave) {
-  const cats = allCats(), chs = cats.filter(c => c.ch), recs = cats.filter(c => !c.ch);
+  const cats = allCats(), chs = cats.filter(c => c.ch), recs = cats.filter(c => !c.ch && !c.flown), flown = cats.filter(c => c.flown);
   if (lbTab !== 'overall' && !cats.some(c => c.id === lbTab)) lbTab = 'overall';
   const tab = (id, label, title, extra) => `<button class="lbt${extra || ''}" data-lb="${esc(id)}" role="tab" aria-selected="${lbTab === id}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
   const tabs = `<div class="lbtabs" role="tablist" aria-label="Leaderboards">
     <div class="lbg">${tab('overall', '🏁 Overall')}</div>
     ${chs.length ? `<div class="lbg"><span class="lbh">This week's challenges</span>${chs.map(c => tab(c.id, '🎯 ' + esc(c.name), c.name, ' ch')).join('')}</div>` : ''}
-    <div class="lbg"><span class="lbh">Plane records</span>${recs.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div></div>`;
+    <div class="lbg"><span class="lbh">Design records</span>${recs.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div>
+    <div class="lbg"><span class="lbh">Flown records</span>${flown.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div></div>`;
   let body;
   if (lbTab === 'overall') {
     const rows = boardRows.filter(r => !G.cls || r.cls === G.cls).sort((a, b) => (b.top - a.top) || (b.earned - a.earned));
     body = `<h3 class="lbtitle">🏁 Overall</h3><p class="dim lbwhy">Who has flown the furthest. Ties go to whoever has earned the most from Ground school and flights.</p>` + (hasSave ? (rows.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th>Furthest mission</th><th class="num">Earned</th><th class="num">Accuracy</th></tr></thead><tbody>${rows.map((r, i) => `<tr${r.n === G.name ? ' class="me"' : ''}><td>${medal(i)}</td><td><b>${esc(r.n)}</b></td><td>${esc(r.top ? MISSIONS[r.top - 1].name : 'none yet')}</td><td class="num">${money(r.earned || 0)}</td><td class="num">${esc(r.acc || 0)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on the board yet.</p>') : '<p class="dim">The class leaderboard needs the class link with saving turned on. The plane record tabs still show your own best.</p>');
   } else {
     const c = cats.find(x => x.id === lbTab), list = lbList(c), me = list.findIndex(x => x.me);
-    const enter = c.flown ? 'Fly the 12 rings in Free fly to get on this board.' : c.ch ? 'Save a plane in the Hangar that fits the rules to get on this board.' : 'Save a plane in the Hangar to get on this board.';
+    lbCur = { c, list };
+    const enter = c.id === 'course' ? 'Fly the 12 rings in Free fly to get on this board.' : c.id === 'fdist' ? 'Finish part of any mission or hop to get on this board.' : c.flown ? 'Take off in any flight to get on this board.' : c.ch ? 'Fly a plane that fits the rules (any flight counts) to get on this board.' : 'Fly any plane to get on this board: it counts as soon as it lifts off.';
     body = `<h3 class="lbtitle">${c.icon} ${esc(c.name)}</h3><p class="dim lbwhy">${esc(c.why)}${c.low ? ' Lower is better.' : ''}</p>
       <details class="lbhow"><summary>How to do well</summary><p>${esc(c.how)}</p></details>
-      ${list.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th class="num">${esc(c.name)}</th><th>Plane</th></tr></thead><tbody>${list.map((x, i) => `<tr${x.me ? ' class="me"' : ''}><td>${medal(i)}</td><td><b>${esc(x.n)}</b>${x.me ? ' <small>(you)</small>' : ''}</td><td class="num v">${esc(c.fmt(x.v))}</td><td><small>${x.plane ? '"' + esc(x.plane) + '" · ' : 'Flown in a '}${esc(buildLabel(x.b))}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on this board yet.</p>'}
-      <p class="mine${me < 0 ? ' dim' : ''}">${me < 0 ? enter : `You're <b>#${me + 1}</b> of ${list.length}.${me > 0 ? (c.fmt(list[me - 1].v) === c.fmt(list[me].v) ? ` Tied with ${esc(list[me - 1].n)}.` : ` ${esc(list[me - 1].n)} is ahead by ${esc(c.fmt(Math.abs(list[me - 1].v - list[me].v)))}.`) : ' Top of the class!'}`}</p>`;
+      ${list.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th class="num">${esc(c.name)}</th><th>Plane</th></tr></thead><tbody>${list.map((x, i) => `<tr class="spec${x.me ? ' me' : ''}" data-spec="${i}" tabindex="0" title="See this plane's specs"><td>${medal(tieRank(c, list, x.v) - 1)}</td><td><b>${esc(x.n)}</b>${x.me ? ' <small>(you)</small>' : ''}</td><td class="num v">${esc(c.fmt(x.v))}</td><td><small>${x.plane ? '"' + esc(x.plane) + '" · ' : ''}${esc(buildLabel(x.b))}</small> <span class="specGo">Specs ›</span></td></tr>`).join('')}</tbody></table></div><p class="dim" style="font-size:13px;margin:6px 0 0">Click a plane to see the design that got it there.</p>` : '<p class="dim">Nobody on this board yet.</p>'}
+      <p class="mine${me < 0 ? ' dim' : ''}">${me < 0 ? enter : `You're <b>#${tieRank(c, list, list[me].v)}</b> of ${list.length}.${me > 0 ? (c.fmt(list[me - 1].v) === c.fmt(list[me].v) ? ` Tied with ${esc(list[me - 1].n)}.` : ` ${esc(list[me - 1].n)} is ahead by ${esc(c.fmt(Math.abs(list[me - 1].v - list[me].v)))}.`) : ' Top of the class!'}`}</p>`;
   }
-  return `<div class="panel lb"><h2 style="margin-bottom:4px">Leaderboards</h2><p class="dim" style="margin:0 0 10px">Pick a board. Saved planes and planes that finished a flight count, and every number is worked out from the design with the game's physics.</p>${tabs}<div class="lbbody" role="tabpanel">${body}</div></div>`;
+  return `<div class="panel lb"><h2 style="margin-bottom:4px">Leaderboards</h2><p class="dim" style="margin:0 0 10px">Pick a board. Every plane you fly counts as soon as it lifts off, and so do saved planes. Design records are worked out from the design with the game's physics; flown records are what actually happened in the air.</p>${tabs}<div class="lbbody" role="tabpanel">${body}</div></div>`;
 }
 function accountPanel() {
   if (!NET.classLogin || !netReady) return '';
@@ -1032,6 +1150,7 @@ async function rosterAct(fn, okMsg) {
 }
 $('classBox').addEventListener('click', e => {
   const t = e.target;
+  const sp = t.closest('[data-spec]'); if (sp && lbCur) return openSpec(lbCur.c, lbCur.list[+sp.dataset.spec]);
   const lb = t.closest('[data-lb]'); if (lb) { lbTab = lb.dataset.lb; try { localStorage.setItem('bf-lbtab', lbTab); } catch (er) { } return renderClass(); }
   if (t.id === 'signOutBtn') return signOut();
   if (t.id === 'repRefresh') { loadClassReport(true); return renderClass(); }
@@ -1312,7 +1431,7 @@ function startFlight(mid) {
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
       st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
-    setupWx(m, true, a);
+    setupWx(m, true, a); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
     W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
     W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1340,7 +1459,7 @@ function startFlight(mid) {
   const ces = satOn(), gnd = ces ? a.elev : 0;
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
     st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
-  setupWx(m, false);
+  setupWx(m, false); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1719,12 +1838,12 @@ function stepFlight(rdt) {
     if (wasGround && !st.onGround) {
       F.gamCmd = 5 * Math.PI / 180;
       if (F.rolling) { F.rolling = null; F.touch = null; showWarn('blu', 'Touch-and-go: you are flying again.', 3); }
-      else if (!F.airAt) { F.airAt = performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
+      else if (!F.airAt) { F.airAt = performance.now(); onTakeoff(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
     }
     if (!st.onGround) { F.airT = (F.airT || 0) + dt; if (F.wx && F.wx.vz) st.h += F.wx.vz * dt; wxHail(dt); } // storm updrafts and downdrafts move the whole plane
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
     if (F.rolling && st.onGround && st.v < 1) { finishRollout(); break; }
-    F.t += dt; F.maxH = Math.max(F.maxH, st.h);
+    F.t += dt; F.maxH = Math.max(F.maxH, st.h); if (!st.onGround) flyTrack(st, dt);
     if (F.path && F.t - F.pathT >= 3) { F.pathT = F.t; F.path.push([Math.round(F.t), Math.round(st.x), Math.round(st.y), Math.round(st.h), +st.psi.toFixed(2)]); }
     if ((F.logT += dt) > 20 || !F.log.length) { F.logT = 0; F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L }); }
     // checkpoint (round trip)
@@ -1801,6 +1920,7 @@ const RADAR = { ranges: [50, 200, 800], i: 1 };
 const setRadarRanges = free => { RADAR.ranges = free ? [10, 50, 200] : [50, 200, 800]; RADAR.i = free ? 0 : 1; };
 let hudT = 0;
 function hud() {
+  flyTick();
   const st = F.st, s = F.s, o = F.last || {}, t = target();
   const dT = Math.hypot(st.x - t.x, st.y - t.y) / 1000;
   const total = F.m.km, flown = st.dist / 1000;

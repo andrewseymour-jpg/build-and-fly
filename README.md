@@ -61,7 +61,7 @@ How it behaves:
 - **Missions:** two small tabs, Short hops and Road to Toronto. Locked flights show as one short line. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
 - **Debrief:** what happened, the tip, the bills and the buttons come first. The altitude, speed and fuel graphs are behind "See your flight graphs" (and left out for flights under 2 km).
 - **Free fly:** pick an airport first; weather, take-off time and map sit together under Flight settings.
-- **Class:** **Leaderboards** come first, with a row of tabs: 🏁 Overall (furthest mission, then money earned), this week's 🎯 challenges, and each plane record. Each tab has its own full ranked list, what the record means, a folded "How to do well" tip, and where you stand ("You're #3 of 18. Ava is ahead by 42 km."). The tab you picked is remembered.
+- **Class:** **Leaderboards** come first, with a row of tabs: 🏁 Overall (furthest mission, then money earned), this week's 🎯 challenges, the design records and the flown records. Each tab has its own full ranked list, what the record means, a folded "How to do well" tip, and where you stand ("You're #3 of 18. Ava is ahead by 42 km."). The tab you picked is remembered.
 
 ## Pacing: questions in rounds, flights in order
 
@@ -80,22 +80,25 @@ Flights open in order:
 
 The teacher can switch Ground school to **Open** under Class → teacher settings → Ground school pacing. Flights still open in order. The demo keeps its own 8-question limit. The numbers are `Q_BASE`, `Q_PER_FLIGHT`, `Q_PER_DAY` and `LONG_NEEDS_HOPS` near the top of `js/main.js`.
 
-## Saved planes and the records board
+## Leaderboards: every plane that flies counts
 
-- Students can save up to 6 named planes in the Hangar. Only planes that can fly and that they can afford can be saved.
-- Every time a student finishes a mission, that exact plane is kept automatically as a **proven plane**, with a one-click **Revert**. If their current design can't fly or is over budget, the Hangar offers to put back the last proven plane.
-- The Class tab's **Leaderboards** have a tab for each plane record. Each one ranks the class's saved and proven planes:
-  - Top speed
-  - Longest range
-  - Highest altitude
-  - Best value (km of range per $100)
-  - Fuel economy (km/L)
-  - Shortest take-off
-- Every number is recomputed from the design with the game's physics, so it can't be faked.
+Students don't have to do anything to get on the boards.
+
+- **As soon as a plane lifts off** (any mission, hop or Free fly), its exact design is kept and entered on every design board: the weekly 🎯 challenges, ⚡ Top speed, 🌎 Longest range, 🏔 Highest altitude, 💰 Best value, ⛽ Fuel sipper and 🛫 Shortest take-off. Saved planes and planes that finished a mission count too. Each student keeps up to 30 flown designs; the oldest go first, but never one that is their best on a board.
+- Design-board numbers are worked out from the design with the game's physics, so they can't be faked.
+- **Flown records** are what actually happened in the air, and they update live:
+  - 🚀 **Fastest flown:** airspeed held for 5 seconds without diving.
+  - 🎈 **Highest flown:** highest altitude reached.
+  - 🧭 **Longest flight:** furthest flown in one mission or hop. Free fly doesn't count, because it tops up your tank.
+  - ⭕ **Ring course:** fastest time through the 12 rings in Free fly.
+- **Click any plane on a board** to see its spec card: a top view of the plane, the body, engine, wingspan, chord, wing area, aspect ratio, wing angle, sweep, nose, tail, tank and autopilot, plus what it can do (cost, weight, stall speed, top speed, range, ceiling, fuel economy, take-off run).
+- **Moving up:** a small note slides in at the corner (under the radar in flight) each time the student moves up a board, e.g. "🚀 Fastest flown · Up to #2 of 18 · passed Ava". A new plane that lands on many boards at once gets one note, e.g. "On 8 leaderboards 🎯 #1 ⚡ #3 🌎 #2 …". Notes only come from the student's own improvement, never because a classmate dropped down. Planes with the same shown value share a place.
+- In flight the game saves at most every 30 seconds, so classmates see new records within about a minute. The boards refresh every 30 seconds.
+- Students can also save up to 6 named planes in the Hangar. Every time a student finishes a mission, that exact plane is kept as a **proven plane**, with a one-click **Revert**.
 
 ## Free fly and plane shape
 
-- **Free fly** (its own tab, next to Missions, together with My spot) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the records board. Classmates in free fly show on the radar, so this is where students meet up.
+- **Free fly** (its own tab, next to Missions, together with My spot) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the Ring course leaderboard. Classmates in free fly show on the radar, so this is where students meet up.
 - **Shape sliders** in the hangar:
   - **Nose cone** (blunt to pointed): less form drag and a later shock-wave drag rise, for a little more weight and cost.
   - **Tail size** (60–160 %): a bigger tail steadies pitch but adds drag and weight.
