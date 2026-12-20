@@ -47,7 +47,7 @@ globalThis.makeTunnel = function (deps) {
       text: 'High-pressure air under the wing curls around the tips to the low-pressure top: those are the wingtip vortices, and they cost induced drag. Long, slender wings spread the lift over more air, so the vortices are weaker and the plane flies further on its fuel. Long wings are heavier and pricier.',
       view: { t: [0, 0, 0], r: 22, az: 2.6, el: 0.42 } },
     { id: 'chord', name: 'Chord (wing depth)', icon: '▭', key: 'b.chord', min: W8.chordMin, max: W8.chordMax, step: 0.05, per: 0.8, fmt: v => v.toFixed(2) + ' m',
-      at: g => ({ p: [g.b * 0.22, g.wingY + 0.15, g.teZ + 0.5], d: [0, 0, 1] }),
+      at: g => ({ p: [-g.b * 0.36, g.wingY + 0.15, g.wingZ + g.rootC / 2 + (g.tipC / 2 + g.sw - g.rootC / 2) * 0.72 + 0.5], d: [0, 0, 1] }), // on the left wing, where the camera looks
       text: 'The chord is the distance from the front to the back of the wing. A deeper wing has more area, so more lift at low speed (gentle take-offs and landings), but it is stubbier: weaker vortex control means more induced drag for the same area.',
       view: { t: 'wing', r: 12, az: -0.9, el: 1.0 } },
     { id: 'sweep', name: 'Sweep', icon: '⋎', key: 'b.sweep', min: W8.sweepMin, max: W8.sweepMax, step: 1, per: 12, fmt: v => Math.round(v) + '°',
@@ -567,6 +567,22 @@ globalThis.makeTunnel = function (deps) {
       <p>${F.stalled ? '<b style="color:var(--bad)">STALLED: the air has broken away from the top of the wing.</b> ' : ''}Lift ${Math.abs(lw) < F.W * 0.03 ? 'balances weight: level flight' : lw > 0 ? 'beats weight: it would <b>climb</b>' : 'is less than weight: it would <b>sink</b>'}.
       Thrust ${Math.abs(td) < F.W * 0.01 ? 'balances drag: steady speed' : td > 0 ? 'beats drag: it would <b>speed up</b>' : 'is less than drag: it would <b>slow down</b>'}. L/D ${F.D > 1 ? (F.L / F.D).toFixed(1) : '–'}.</p>
       ${extra ? '<p>' + extra + '</p>' : ''}`;
+    state(lw, td);
+  }
+  // the big status words in the corner of the view: what the plane would do right now
+  let lastState = '';
+  function state(lw, td) {
+    const el = document.getElementById('tnState'); if (!el) return;
+    const out = [];
+    if (F.stalled) out.push(['bad big', '⚠ STALLED']);
+    out.push(Math.abs(lw) < F.W * 0.03 ? ['ok big', '— LEVEL'] : lw > 0 ? ['up big', '↑ CLIMBING'] : ['down big', '↓ SINKING']);
+    out.push(Math.abs(td) < F.W * 0.01 ? ['ok', '= STEADY SPEED'] : td > 0 ? ['up', '» SPEEDING UP'] : ['down', '« SLOWING DOWN']);
+    if (Math.abs(R.r) > 2) out.push(['turn', R.r > 0 ? '↻ ROLLING RIGHT' : '↺ ROLLING LEFT']);
+    if (Math.abs(R.p) > 1) out.push(['turn', R.p > 0 ? '⤴ NOSE UP' : '⤵ NOSE DOWN']);
+    if (Math.abs(R.y) > 2) out.push(['turn', R.y > 0 ? '↱ YAWING RIGHT' : '↰ YAWING LEFT']);
+    const key = out.map(o => o[1]).join('|'); if (key === lastState) return; lastState = key;
+    el.innerHTML = out.map(([c, t]) => `<span class="${c}">${t}</span>`).join('');
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   function wire() {
     els.parts.addEventListener('click', e => {
