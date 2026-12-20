@@ -61,12 +61,30 @@ How it behaves:
 - **Missions:** two small tabs, Short hops and Road to Toronto. Locked flights show as one short line. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
 - **Debrief:** what happened, the tip, the bills and the buttons come first. The altitude, speed and fuel graphs are behind "See your flight graphs" (and left out for flights under 2 km).
 - **Free fly:** pick an airport first; weather, take-off time and map sit together under Flight settings.
+- **Class:** **Leaderboards** come first, with a row of tabs: 🏁 Overall (furthest mission, then money earned), this week's 🎯 challenges, and each plane record. Each tab has its own full ranked list, what the record means, a folded "How to do well" tip, and where you stand ("You're #3 of 18. Ava is ahead by 42 km."). The tab you picked is remembered.
+
+## Pacing: questions in rounds, flights in order
+
+Students can't answer every question first, max out their money, then fly everything. Ground school comes in rounds between flights:
+
+- **12 questions** to start.
+- **8 more** for each flight finished for the first time.
+- **5 more** for each new day the student plays, so nobody is stuck for good.
+- When the round is used up, Ground school shows **"Time to fly!"** with the next open flight and a button to Missions. A "This round" box beside the questions counts down.
+
+Flights open in order:
+
+- The short hops run shortest to longest. Two are open at the start, and each one finished opens the next.
+- The first long mission (Moncton run) opens after 2 hops. Each long mission after that opens when the one before it is done.
+- The debrief lists what a finish unlocked, e.g. "🔓 Unlocked: 8 more Ground school questions · the Fundy shore hop".
+
+The teacher can switch Ground school to **Open** under Class → teacher settings → Ground school pacing. Flights still open in order. The demo keeps its own 8-question limit. The numbers are `Q_BASE`, `Q_PER_FLIGHT`, `Q_PER_DAY` and `LONG_NEEDS_HOPS` near the top of `js/main.js`.
 
 ## Saved planes and the records board
 
 - Students can save up to 6 named planes in the Hangar. Only planes that can fly and that they can afford can be saved.
 - Every time a student finishes a mission, that exact plane is kept automatically as a **proven plane**, with a one-click **Revert**. If their current design can't fly or is over budget, the Hangar offers to put back the last proven plane.
-- The Class tab's **Plane records** board ranks the class's saved and proven planes:
+- The Class tab's **Leaderboards** have a tab for each plane record. Each one ranks the class's saved and proven planes:
   - Top speed
   - Longest range
   - Highest altitude
@@ -136,7 +154,7 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
 
 ## Short hops, ghost races and in-flight events
 
-- **Short hops** (Missions tab, the "Short hops" list; the long missions are under "Road to Toronto"): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They are open from the start, and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
+- **Short hops** (Missions tab, the "Short hops" list; the long missions are under "Road to Toronto"): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They open in order, shortest first (see Pacing), and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
 - **Ghost races**: each finished hop saves the flight path. Next time the fastest classmate's ghost (and your own best) flies alongside, see-through, and the top bar shows how far ahead or behind you are. The debrief says whether you beat it. The hop cards show your best time and the class best.
 - **In-flight events**: once per flight, something happens part-way: carburettor icing, a stronger headwind, a red alternator light, rough air, or ice on the wings. The game pauses and asks what to do. A good choice pays $40; a poor one costs fuel or a repair bill, with an explanation either way. Teachers see the choices in the data.
 
@@ -174,6 +192,6 @@ The Supabase free tier allows roughly 100 Realtime messages per second for the w
 
 ## Tuning
 
-- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, weather types in `WX_TYPES`, take-off times in `DEPARTS`, storm life and the cloud-deck height in `STORM_LIFE` and `DECK`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
+- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Pacing is `Q_BASE`, `Q_PER_FLIGHT`, `Q_PER_DAY` and `LONG_NEEDS_HOPS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, weather types in `WX_TYPES`, take-off times in `DEPARTS`, storm life and the cloud-deck height in `STORM_LIFE` and `DECK`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
 - Parts are in `js/physics.js`.
 - Questions are in `js/questions.js`. The correct answer is always listed first; the game shuffles the choices.

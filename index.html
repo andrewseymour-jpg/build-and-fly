@@ -42,6 +42,8 @@ section.screen.on{display:block}
 .meter{height:16px;background:var(--deep);border-radius:8px;overflow:hidden;margin:6px 0}
 .meter i{display:block;height:100%;background:var(--sun);border-radius:8px}
 .meter i.over{background:var(--bad)}
+.qlock ul{margin:0;padding-left:22px;display:grid;gap:4px}.qlock p{margin:0}
+.unlk{margin:6px 0 0;padding:8px 12px;border-radius:10px;background:#f5b32522;border:1px solid #f5b32566;font-weight:600}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat{background:var(--panel);border-radius:12px;padding:8px 12px}
 .stat b{display:block;font-family:"Barlow Condensed";font-size:28px;line-height:1.1}
@@ -154,6 +156,14 @@ body:has(#fly.on) #guide{display:none}
 .rec ol{margin:0;padding-left:22px}.rec li{margin:4px 0}.rec li.me b{color:var(--sun)}
 .rec li .v{float:right;font-weight:700;color:var(--sun)}.rec li small{display:block;color:var(--dim);font-size:12px}
 .rec .mine{margin:6px 0 0;font-size:14px}
+.lbtabs{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;padding-bottom:10px;border-bottom:2px solid var(--deep);margin-bottom:12px}
+.lbg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.lbh{flex-basis:100%;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.lbt{background:var(--deep);border:1px solid transparent;border-radius:999px;padding:6px 12px;font-size:14px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:0}
+.lbt.ch{border-color:rgba(255,205,60,.45)}
+.lbt[aria-selected=true]{background:var(--sun);color:#1b1b1b;font-weight:700}
+.lbtitle{margin:0 0 2px}.lbwhy{margin:0 0 6px}.lbhow{margin:0 0 10px;font-size:14px}.lbhow summary{cursor:pointer;color:var(--sun)}.lbhow p{margin:4px 0 0}
+.lbtable td.v{font-weight:700;color:var(--sun);white-space:nowrap}.lbtable tr.me td{background:#f5b3251f}.lbtable tr.me b{color:var(--sun)}.lbtable td:first-child{width:2.5em}
+.lb .mine{margin:10px 0 0}
 .recstrip{background:var(--deep);border-radius:12px;padding:12px 14px;margin-top:12px}
 .rsh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}.rsh h3{margin:0;font-size:17px}.rsh small{font-size:13px}
 .rsb{margin:8px 0;font-size:14px}.rsb.ok{color:var(--ok)}.rsb.claim{background:rgba(255,205,60,.12);border-left:4px solid var(--sun);padding:8px 10px;border-radius:6px}
@@ -395,6 +405,7 @@ details.whyF .tip{margin-top:6px}
 <section id="school" class="screen">
   <div id="qbox"></div>
   <div class="side">
+    <div class="panel" id="qRound" style="margin:0" hidden></div>
     <div class="panel" style="margin:0"><h3>Streak</h3><div class="streak" id="streak"></div><p class="dim" style="margin:6px 0 0;font-size:14px">3 in a row pays +25 %, 5 in a row pays +50 %. A question you got wrong comes back later for half pay.</p></div>
     <div class="panel" style="margin:0"><h3 style="margin-bottom:8px">Topics</h3><div id="topics"></div></div>
   </div>
@@ -519,15 +530,15 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20s"></script>
-<script src="js/net.js?v=2026-12-20s"></script>
-<script src="js/terrain.js?v=2026-12-20s"></script>
-<script src="js/geo.js?v=2026-12-20s"></script>
-<script src="js/physics.js?v=2026-12-20s"></script>
-<script src="js/questions.js?v=2026-12-20s"></script>
-<script src="js/models.js?v=2026-12-20s"></script>
-<script src="js/sound.js?v=2026-12-20s"></script>
-<script src="js/tunnel.js?v=2026-12-20s"></script>
-<script src="js/main.js?v=2026-12-20s"></script>
+<script src="js/config.js?v=2026-12-20t"></script>
+<script src="js/net.js?v=2026-12-20t"></script>
+<script src="js/terrain.js?v=2026-12-20t"></script>
+<script src="js/geo.js?v=2026-12-20t"></script>
+<script src="js/physics.js?v=2026-12-20t"></script>
+<script src="js/questions.js?v=2026-12-20t"></script>
+<script src="js/models.js?v=2026-12-20t"></script>
+<script src="js/sound.js?v=2026-12-20t"></script>
+<script src="js/tunnel.js?v=2026-12-20t"></script>
+<script src="js/main.js?v=2026-12-20t"></script>
 </body>
 </html>

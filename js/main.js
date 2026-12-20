@@ -73,11 +73,36 @@ const HOPS = [
   { id: 'h2', name: 'Island run', legs: ['YQM', 'YYG'], blurb: 'Moncton to Charlottetown, across the Northumberland Strait.' },
   { id: 'h3', name: 'Fundy shore', legs: ['YZX', 'YQI'], blurb: 'Greenwood to Yarmouth, down the Bay of Fundy coast.' },
   { id: 'h4', name: 'Halifax to the Island', legs: ['HFX', 'YYG'], blurb: 'Across Nova Scotia and the strait to Charlottetown.' },
-  { id: 'h5', name: 'Cape Breton', legs: ['HFX', 'BAD'], blurb: 'Halifax to Baddeck, on the Bras d\'Or Lake.' },
   { id: 'h6', name: 'Island to island', legs: ['YYG', 'BAD'], blurb: 'Charlottetown to Baddeck, over open water and Cape Breton\'s hills.' },
   { id: 'h7', name: 'South Shore home', legs: ['YQI', 'HFX'], blurb: 'Yarmouth back to Halifax along the South Shore.' },
+  { id: 'h5', name: 'Cape Breton', legs: ['HFX', 'BAD'], blurb: 'Halifax to Baddeck, on the Bras d\'Or Lake.' },
 ];
 HOPS.forEach(h => h.hop = true);
+// ---------- Pacing: questions come in rounds between flights, and flights open one step at a time ----------
+// Ground school gives Q_BASE questions to start, Q_PER_FLIGHT more for each flight finished for the first time,
+// and Q_PER_DAY more for each new day the student plays (so nobody is ever stuck for good).
+// The teacher can turn pacing off (Class tab, teacher settings).
+const Q_BASE = 12, Q_PER_FLIGHT = 8, Q_PER_DAY = 5, LONG_NEEDS_HOPS = 2;
+const paced = () => !DEMO && !(CLS && CLS.pace === 'open');
+const qUsed = () => Object.values(G.qs || {}).reduce((a, r) => a + (r.n || 0), 0);
+const qAllow = () => Q_BASE + Q_PER_FLIGHT * (G.done || []).length + Q_PER_DAY * Math.max(0, (G.days || []).length - 1);
+const qLeft = () => paced() ? Math.max(0, qAllow() - qUsed()) : Infinity;
+function noteDay() { const d = localDate(); G.days = G.days || []; if (!G.days.includes(d)) { G.days.push(d); if (G.days.length > 400) G.days.shift(); save(); } }
+// Short hops open two at a time: each one finished opens the next. The long missions start after LONG_NEEDS_HOPS hops
+// and then go one at a time.
+function flightOpen(m, done) {
+  done = done || G.done;
+  const hops = HOPS.filter(h => done.includes(h.id)).length;
+  if (m.hop) return HOPS.indexOf(m) <= hops + 1;
+  const i = MISSIONS.indexOf(m);
+  return i === 0 ? hops >= LONG_NEEDS_HOPS : done.includes(MISSIONS[i - 1].id);
+}
+function lockReason(m) {
+  if (m.hop) return 'Finish another short hop to open this one';
+  const i = MISSIONS.indexOf(m);
+  return i === 0 ? `Finish ${LONG_NEEDS_HOPS} short hops first` : 'Finish ' + MISSIONS[i - 1].name + ' first';
+}
+const nextFlight = () => HOPS.concat(MISSIONS).find(m => flightOpen(m) && !G.done.includes(m.id));
 const ALLM = MISSIONS.concat(HOPS), missionOf = id => ALLM.find(m => m.id === id), HOP_BONUS = 100;
 ALLM.forEach(m => { m.km = 0; m.legInfo = []; for (let i = 1; i < m.legs.length; i++) { const a = AIR[m.legs[i - 1]], b = AIR[m.legs[i]], km = dist(a, b) / 1000; m.km += km; m.legInfo.push({ km, brg: Math.atan2(b.x - a.x, b.y - a.y) }); } });
 
@@ -515,7 +540,7 @@ function watchClassSettings() {
     const before = JSON.stringify(challenges().map(c => c.id));
     CLS = st || null; applyWeather();
     if (JSON.stringify(challenges().map(c => c.id)) !== before && G.name) save(); // post my entries for new challenges
-    if (screen === 'hangar') renderHangar(); else if (screen === 'missions') renderMissions(); else if (screen === 'free') renderFree(); else if (screen === 'class') renderClass();
+    if (screen === 'hangar') renderHangar(); else if (screen === 'missions') renderMissions(); else if (screen === 'free') renderFree(); else if (screen === 'class') renderClass(); else if (screen === 'school' && !answered) renderSchool();
   });
   unCls.cls = G.cls;
 }
@@ -710,11 +735,19 @@ function pickQ() {
   return open[0];
 }
 function renderSchool() {
-  renderTop();
+  renderTop(); noteDay();
   if (!curQ || (G.qs[curQ.id] && G.qs[curQ.id].ok && !answered)) { curQ = pickQ(); answered = false; qOrder = null; }
   const box = $('qbox');
   if (schoolSnap && curQ && schoolSnap.id === curQ.id && answered) { box.innerHTML = schoolSnap.html; schoolSnap = null; const nq = $('nextQ'); if (nq) nq.focus(); }
   else if (DEMO && demoQs >= DEMO_Q_LIMIT) { box.innerHTML = `<div class="qcard"><h2>That's the end of the demo questions</h2><p>In the full game there are ${QS.length} questions, and your teacher sees what you learn. Ask your teacher for your class code to keep going.</p><button class="go" id="demoSign">Sign in</button></div>`; }
+  else if (!answered && curQ && qLeft() <= 0) {
+    const nf = nextFlight();
+    box.innerHTML = `<div class="qcard qlock"><div class="meta"><span>Round done</span></div><h2>✈ Time to fly!</h2>
+      <p>You've used this round of questions. Put that money to work: build a plane and finish a flight.</p>
+      <ul><li>Each flight you finish for the first time opens <b>${Q_PER_FLIGHT} more questions</b>.</li><li>Each new day you play adds <b>${Q_PER_DAY} more</b>.</li></ul>
+      ${nf ? `<p>Next up: <b>${esc(nf.name)}</b> (${nf.legs.map(a => esc(AIR[a].name)).join(' → ')}, ${Math.round(nf.km)} km).</p>` : ''}
+      <div class="row2"><button class="go" data-goto="missions">Go to Missions</button><button data-goto="hangar">Hangar</button></div></div>`;
+  }
   else if (!curQ) { box.innerHTML = `<div class="qcard"><h2>You answered every question. Ace!</h2><p>You have earned ${money(G.earned)}. Head to the Hangar and build something amazing.</p></div>`; }
   else {
     if (!qOrder) qOrder = curQ.a.map((_, i) => i).sort(() => Math.random() - 0.5);
@@ -725,9 +758,17 @@ function renderSchool() {
       <h2>${esc(curQ.q)}</h2><div class="opts">${qOrder.map(i => `<button data-i="${i}">${esc(curQ.a[i])}</button>`).join('')}</div><div id="why"></div></div>`;
   }
   $('streak').innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < G.streak ? 'on' : ''}"></i>`).join('');
+  qRound();
   const tp = {};
   QS.forEach(q => { const t = tp[q.topic] || (tp[q.topic] = { n: 0, ok: 0 }); t.n++; if (G.qs[q.id] && G.qs[q.id].ok) t.ok++; });
   $('topics').innerHTML = Object.entries(tp).map(([k, v]) => `<div class="topic"><span>${esc(k)}</span><span class="dim" style="text-align:end">${v.ok}/${v.n}</span><div class="meter"><i style="width:${100 * v.ok / v.n}%"></i></div></div>`).join('');
+}
+// "Questions this round" on the Ground school side panel
+function qRound() {
+  const el = $('qRound'); if (!el) return;
+  if (!paced()) { el.hidden = true; return; }
+  el.hidden = false; const left = qLeft(), all = Math.max(1, Math.min(qAllow(), left + 12));
+  el.innerHTML = `<h3>This round</h3><div class="meter"><i style="width:${100 * left / all}%"></i></div><p class="dim">${left ? `<b style="color:#fff">${left}</b> question${left === 1 ? '' : 's'} left. ` : 'No questions left. '}Finish a new flight for ${Q_PER_FLIGHT} more.</p>`;
 }
 const mult = () => G.streak >= 5 ? 1.5 : G.streak >= 3 ? 1.25 : 1;
 // Which wind tunnel part shows a question's idea: keywords in the question, its explanation and its answer first,
@@ -767,6 +808,7 @@ $('qbox').addEventListener('click', e => {
   if (b.id === 'nextQ') { curQ = null; answered = false; schoolSnap = null; renderSchool(); return; }
   if (b.id === 'seeTunnel') return openTunnelFor(curQ);
   if (b.id === 'demoSign') return showSignIn();
+  if (b.dataset.goto) return show(b.dataset.goto);
   if (answered || b.dataset.i === undefined) return;
   answered = true; if (DEMO) demoQs++;
   const i = +b.dataset.i, right = i === 0, ms = qShownAt ? Math.min(600000, Date.now() - qShownAt) : 0;
@@ -776,7 +818,7 @@ $('qbox').addEventListener('click', e => {
   let gain = 0;
   if (right) { G.streak = Math.min(G.streak + 1, 99); gain = Math.round(PAY[curQ.tier] * (firstTime ? 1 : 0.5) * mult()); rec.ok = true; if (firstTime) rec.first = true; G.earned += gain; }
   else { G.streak = 0; rec.wrong = (rec.wrong || 0) + 1; }
-  G.qs[curQ.id] = rec; save(); if (guideOn) setTimeout(updateGuide, 1500);
+  G.qs[curQ.id] = rec; save(); qRound(); if (guideOn) setTimeout(updateGuide, 1500);
   NET.logAnswer({ id: curQ.id, topic: curQ.topic, tier: curQ.tier, correct: right, attempt: rec.n, earned: gain, chosen: curQ.a[i], ms });
   document.querySelectorAll('.opts button').forEach(x => { x.disabled = true; if (+x.dataset.i === 0) x.classList.add('right'); });
   if (!right) b.classList.add('wrong');
@@ -816,6 +858,7 @@ let briefId = null, briefR = null;
 function openBrief(id) {
   const m = missionOf(id); if (!m) return;
   if (DEMO && !DEMO_MISSIONS.has(m.id)) return toast('The demo has two short hops. Sign in to fly them all.');
+  if (!DEMO && !flightOpen(m)) return toast(lockReason(m) + '.');
   briefId = id; selMission = id; renderBrief(); $('brief').classList.add('on'); $('brGo').focus();
 }
 function closeBrief() { $('brief').classList.remove('on'); briefId = null; }
@@ -878,6 +921,7 @@ function renderMissions() {
   const hopCards = `<p class="dim mnote">Race your classmates' ghosts. Each first finish pays ${money(HOP_BONUS)}.</p>` + HOPS.map(mm => {
     const done = G.done.includes(mm.id), r = rOf(mm);
     if (DEMO && !DEMO_MISSIONS.has(mm.id)) return lockedCard(mm, 'Sign in to fly this hop');
+    if (!DEMO && !flightOpen(mm)) return lockedCard(mm, lockReason(mm));
     const canFly = !s.problems.length && s.cost <= budget();
     const mine = (G.hopBest || {})[mm.id], cb = hopBests[mm.id];
     const times = [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ');
@@ -886,8 +930,8 @@ function renderMissions() {
       <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
   }).join('');
   const longCards = MISSIONS.map((mm, i) => {
-    const unlocked = !DEMO && (i === 0 || G.done.includes(MISSIONS[i - 1].id)), done = G.done.includes(mm.id), r = rOf(mm);
-    if (!unlocked) return lockedCard(mm, DEMO ? 'Sign in for the long missions' : 'Finish ' + MISSIONS[i - 1].name + ' first');
+    const unlocked = !DEMO && flightOpen(mm), done = G.done.includes(mm.id), r = rOf(mm);
+    if (!unlocked) return lockedCard(mm, DEMO ? 'Sign in for the long missions' : lockReason(mm));
     const canFly = !s.problems.length && s.cost <= budget();
     return `<div class="mission ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)}</h3><p>${Math.round(mm.km).toLocaleString()} km · ${esc(mm.blurb)}</p>
       <span class="st ${done ? 'ok' : ''}">${done ? '✓ Completed' : r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…'}${!done ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
@@ -928,19 +972,39 @@ $('mlist').addEventListener('click', listClick);
 $('flist').addEventListener('click', listClick);
 
 // ---------- Class: leaderboard for everyone, results table for the teacher ----------
-function recordsPanel() {
+// ---------- Class leaderboards: one tab per record and challenge, each with the full ranked list ----------
+let lbTab = (() => { try { return localStorage.getItem('bf-lbtab') || 'overall'; } catch (e) { return 'overall'; } })();
+function lbList(c) {
   // everyone in the class (the board) plus me, with every number recomputed from the saved build
-  const mineRec = myRecords(), entries = [];
+  const entries = [];
   for (const r of boardRows) { if (G.cls && r.cls !== G.cls) continue; if (r.n === G.name && r.cls === G.cls) continue; if (r.rec) entries.push({ n: r.n, rec: r.rec }); }
-  entries.push({ n: G.name || 'You', rec: mineRec, me: true });
-  const cards = allCats().map(c => {
-    const list = [];
-    for (const e of entries) { const x = e.rec && e.rec[c.id]; if (!x || !x.b) continue; if (c.flown) { if (+x.v > 20) list.push({ n: e.n, me: e.me, v: +x.v, plane: 'flown in', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n: e.n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
-    list.sort((a, b) => c.low ? a.v - b.v : b.v - a.v);
-    const top = list.slice(0, 3), myRank = list.findIndex(x => x.me);
-    return `<div class="rec${c.ch ? ' chc' : ''}"><h4>${c.icon} ${esc(c.name)}</h4><p class="dim">${esc(c.why)}</p><ol>${top.map(x => `<li${x.me ? ' class="me"' : ''}><b>${esc(x.n)}</b> <span class="v">${esc(c.fmt(x.v))}</span><small>${x.plane === 'flown in' ? 'flown in' : '"' + esc(x.plane) + '" ·'} ${esc(buildLabel(x.b))}</small></li>`).join('') || (c.ch ? '<li class="dim">No entries yet</li>' : '<li class="dim">No saved planes yet</li>')}</ol>${myRank >= 3 ? `<p class="mine">You: #${myRank + 1}, ${esc(c.fmt(list[myRank].v))}</p>` : myRank < 0 ? `<p class="mine dim">${c.flown ? 'Fly the ring course in Free fly to enter.' : c.ch ? 'Save a plane that fits the rules to enter.' : 'Save a plane in the Hangar to enter.'}</p>` : ''}</div>`;
-  }).join('');
-  return `<div class="panel"><h3 style="margin-bottom:4px">Plane records</h3><p class="dim" style="margin:0 0 10px">Your saved planes and the planes that finished missions compete here. Every number is worked out from the design with the game's physics.</p><div class="recs">${cards}</div></div>`;
+  entries.push({ n: G.name || 'You', rec: myRecords(), me: true });
+  const list = [];
+  for (const e of entries) { const x = e.rec && e.rec[c.id]; if (!x || !x.b) continue; if (c.flown) { if (+x.v > 20) list.push({ n: e.n, me: e.me, v: +x.v, plane: '', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n: e.n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
+  return list.sort((a, b) => c.low ? a.v - b.v : b.v - a.v);
+}
+const medal = i => ['🥇', '🥈', '🥉'][i] || String(i + 1);
+function leaderboardsPanel(hasSave) {
+  const cats = allCats(), chs = cats.filter(c => c.ch), recs = cats.filter(c => !c.ch);
+  if (lbTab !== 'overall' && !cats.some(c => c.id === lbTab)) lbTab = 'overall';
+  const tab = (id, label, title, extra) => `<button class="lbt${extra || ''}" data-lb="${esc(id)}" role="tab" aria-selected="${lbTab === id}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
+  const tabs = `<div class="lbtabs" role="tablist" aria-label="Leaderboards">
+    <div class="lbg">${tab('overall', '🏁 Overall')}</div>
+    ${chs.length ? `<div class="lbg"><span class="lbh">This week's challenges</span>${chs.map(c => tab(c.id, '🎯 ' + esc(c.name), c.name, ' ch')).join('')}</div>` : ''}
+    <div class="lbg"><span class="lbh">Plane records</span>${recs.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div></div>`;
+  let body;
+  if (lbTab === 'overall') {
+    const rows = boardRows.filter(r => !G.cls || r.cls === G.cls).sort((a, b) => (b.top - a.top) || (b.earned - a.earned));
+    body = `<h3 class="lbtitle">🏁 Overall</h3><p class="dim lbwhy">Who has flown the furthest. Ties go to whoever has earned the most from Ground school and flights.</p>` + (hasSave ? (rows.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th>Furthest mission</th><th class="num">Earned</th><th class="num">Accuracy</th></tr></thead><tbody>${rows.map((r, i) => `<tr${r.n === G.name ? ' class="me"' : ''}><td>${medal(i)}</td><td><b>${esc(r.n)}</b></td><td>${esc(r.top ? MISSIONS[r.top - 1].name : 'none yet')}</td><td class="num">${money(r.earned || 0)}</td><td class="num">${esc(r.acc || 0)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on the board yet.</p>') : '<p class="dim">The class leaderboard needs the class link with saving turned on. The plane record tabs still show your own best.</p>');
+  } else {
+    const c = cats.find(x => x.id === lbTab), list = lbList(c), me = list.findIndex(x => x.me);
+    const enter = c.flown ? 'Fly the 12 rings in Free fly to get on this board.' : c.ch ? 'Save a plane in the Hangar that fits the rules to get on this board.' : 'Save a plane in the Hangar to get on this board.';
+    body = `<h3 class="lbtitle">${c.icon} ${esc(c.name)}</h3><p class="dim lbwhy">${esc(c.why)}${c.low ? ' Lower is better.' : ''}</p>
+      <details class="lbhow"><summary>How to do well</summary><p>${esc(c.how)}</p></details>
+      ${list.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th class="num">${esc(c.name)}</th><th>Plane</th></tr></thead><tbody>${list.map((x, i) => `<tr${x.me ? ' class="me"' : ''}><td>${medal(i)}</td><td><b>${esc(x.n)}</b>${x.me ? ' <small>(you)</small>' : ''}</td><td class="num v">${esc(c.fmt(x.v))}</td><td><small>${x.plane ? '"' + esc(x.plane) + '" · ' : 'Flown in a '}${esc(buildLabel(x.b))}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on this board yet.</p>'}
+      <p class="mine${me < 0 ? ' dim' : ''}">${me < 0 ? enter : `You're <b>#${me + 1}</b> of ${list.length}.${me > 0 ? (c.fmt(list[me - 1].v) === c.fmt(list[me].v) ? ` Tied with ${esc(list[me - 1].n)}.` : ` ${esc(list[me - 1].n)} is ahead by ${esc(c.fmt(Math.abs(list[me - 1].v - list[me].v)))}.`) : ' Top of the class!'}`}</p>`;
+  }
+  return `<div class="panel lb"><h2 style="margin-bottom:4px">Leaderboards</h2><p class="dim" style="margin:0 0 10px">Pick a board. Saved planes and planes that finished a flight count, and every number is worked out from the design with the game's physics.</p>${tabs}<div class="lbbody" role="tabpanel">${body}</div></div>`;
 }
 function accountPanel() {
   if (!NET.classLogin || !netReady) return '';
@@ -968,6 +1032,7 @@ async function rosterAct(fn, okMsg) {
 }
 $('classBox').addEventListener('click', e => {
   const t = e.target;
+  const lb = t.closest('[data-lb]'); if (lb) { lbTab = lb.dataset.lb; try { localStorage.setItem('bf-lbtab', lbTab); } catch (er) { } return renderClass(); }
   if (t.id === 'signOutBtn') return signOut();
   if (t.id === 'repRefresh') { loadClassReport(true); return renderClass(); }
   if (t.id === 'rosterAddBtn') { const names = $('rosterNames').value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); if (!names.length) return; return rosterAct(async () => { const n = await NET.addStudents(names); rosterMsg = ''; if (!n) throw new Error('Those names are already on the list.'); }, `Added ${names.length === 1 ? names[0] : names.length + ' names'}.`); }
@@ -1013,13 +1078,10 @@ function renderClass() {
   renderTop();
   const box = $('classBox');
   const online = peers.filter(p => p.presence && p.presence.n);
-  let h = accountPanel() + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
-    ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (MISSIONS.find(m => m.id === p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
   const hasSave = NET.mode !== 'local' && netReady;
   if (hasSave) watchClassBoard();
-  const mine = boardRows.filter(r => !G.cls || r.cls === G.cls).sort((a, b) => (b.top - a.top) || (b.earned - a.earned)).slice(0, 15);
-  h += `<div class="panel"><h3 style="margin-bottom:8px">Leaderboard</h3>${hasSave ? (mine.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>Pilot</th><th>Furthest mission</th><th class="num">Earned</th><th class="num">Accuracy</th></tr></thead><tbody>${mine.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.n)}</td><td>${esc(r.top ? MISSIONS[r.top - 1].name : 'none yet')}</td><td class="num">${money(r.earned || 0)}</td><td class="num">${esc(r.acc || 0)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on the board yet.</p>') : '<p class="dim">The leaderboard needs the class link with saving turned on.</p>'}</div>`;
-  h += recordsPanel();
+  let h = accountPanel() + leaderboardsPanel(hasSave) + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
+    ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (MISSIONS.find(m => m.id === p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
   const sum = summary();
   h += `<div class="panel"><h3>My report</h3><p class="dim" style="margin:4px 0 10px">Copy this into Google Classroom if your teacher asks for it.</p><pre id="report" style="white-space:pre-wrap;background:var(--deep);padding:10px;border-radius:10px;font-size:14px;margin:0 0 10px">${esc(reportText(sum))}</pre><button id="copyRep">Copy my report</button> <span id="copyMsg" class="dim"></span></div>`;
   if (isTeacher() && hasSave) {
@@ -1315,7 +1377,13 @@ function endFlight(res, note) {
   G.flights.push(rec); if (G.flights.length > 60) G.flights.splice(0, G.flights.length - 60);
   let bonus = 0;
   if (success) { G.proven = G.proven || {}; G.proven[F.m.id] = { build: Object.assign({}, G.build), at: Date.now(), h: +(F.t / 3600).toFixed(2) }; }
-  if (success && !G.done.includes(F.m.id)) { G.done.push(F.m.id); bonus = F.m.hop ? HOP_BONUS : MISSION_BONUS; G.earned += bonus; }
+  F.unlocked = [];
+  if (success && !G.done.includes(F.m.id)) {
+    const before = ALLM.filter(m => flightOpen(m)).map(m => m.id);
+    G.done.push(F.m.id); bonus = F.m.hop ? HOP_BONUS : MISSION_BONUS; G.earned += bonus;
+    if (paced()) F.unlocked.push(Q_PER_FLIGHT + ' more Ground school questions');
+    for (const m of ALLM) if (flightOpen(m) && !before.includes(m.id)) F.unlocked.push((m.hop ? 'the ' : 'the mission ') + m.name + (m.hop ? ' hop' : ''));
+  }
   if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
@@ -1345,7 +1413,7 @@ function showDebrief(res, note, bonus, rec) {
   const C = CAUSE[res];
   $('dbBox').innerHTML = `<h2>${success ? 'Mission complete!' : esc(C.title)}</h2>
     ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">🔓 Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
@@ -2402,6 +2470,9 @@ function renderTeach() {
     <label>Air <select id="wxTurb">${opt(0.4, 'Calm', wx.turb)}${opt(1, 'Normal bumps', wx.turb)}${opt(1.7, 'Rough and gusty', wx.turb)}</select></label>
     <label>Note for students <input id="wxNote" maxlength="90" value="${esc(wx.note || '')}" placeholder="e.g. Storm day: plan for a strong headwind"></label>
   </div>
+  <h4>Ground school pacing</h4>
+  <div class="tsr"><label><input type="radio" name="pace" value="paced"${d.pace === 'open' ? '' : ' checked'}> Paced (recommended): ${Q_BASE} questions to start, then ${Q_PER_FLIGHT} more for each new flight finished and ${Q_PER_DAY} more each new day. Hops and missions open in order.</label>
+  <label><input type="radio" name="pace" value="open"${d.pace === 'open' ? ' checked' : ''}> Open: students can answer every question and fly any open flight. Hops and missions still open in order.</label></div>
   <h4>Design challenges</h4>
   <div class="tsr"><label><input type="radio" name="chm" value="auto"${chSet ? '' : ' checked'}> Automatic: two new ones every Monday</label>
   <label><input type="radio" name="chm" value="set"${chSet ? ' checked' : ''}> My own</label></div>
@@ -2422,6 +2493,7 @@ function tsChange(fn) { if (!tsDraft) tsDraft = {}; fn(tsDraft); tsDirty = true;
 $('teachBox').addEventListener('change', e => {
   const t = e.target;
   if (t.name === 'wxm') tsChange(d => { d.wx = Object.assign({ from: 270, kmh: 20, turb: 1, note: '' }, d.wx || {}, { mode: t.value }); });
+  else if (t.name === 'pace') tsChange(d => { if (t.value === 'open') d.pace = 'open'; else delete d.pace; });
   else if (t.name === 'chm') tsChange(d => { d.ch = t.value === 'set' ? (Array.isArray(d.ch) ? d.ch : []) : null; if (!d.ch) delete d.ch; });
   else if (['wxFrom', 'wxTurb', 'wxNote', 'wxSky'].includes(t.id)) tsChange(d => { d.wx = d.wx || { mode: 'set' }; d.wx[{ wxFrom: 'from', wxTurb: 'turb', wxNote: 'note', wxSky: 'sky' }[t.id]] = t.id === 'wxNote' ? t.value.slice(0, 90) : t.id === 'wxSky' ? t.value : +t.value; });
 });
