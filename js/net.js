@@ -1,6 +1,6 @@
 // Networking: saving progress, the teacher's results, the leaderboard and the shared map.
 // Two backends behind one interface:
-//   - Supabase (when GAME_CONFIG has a URL and key): Google sign-in, Postgres tables, Realtime presence.
+//   - Supabase (when GAME_CONFIG has a URL and key): class codes + PINs (no emails), database functions, Realtime presence.
 //   - claude.ai artifact capabilities (user, db, room) when the page runs inside claude.ai.
 // With neither, everything still works on one computer (localStorage) and the shared map is off.
 // Peers are always delivered as [{ peer, isMe, sameTab, presence }].
@@ -10,69 +10,96 @@ const tabId = Math.random().toString(36).slice(2, 10);
 // class settings (challenges and weather) are keyed by a cleaned-up class code
 const clsKey = c => (c || 'open').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'open';
 
+// Supabase with class codes (see supabase/schema.sql): no emails. The teacher makes a class and lists first names;
+// students sign in with the class code, their name and a 4-digit PIN. The browser keeps only a session token.
+// Signing in and saving are plain HTTPS calls to the database functions; the Supabase library is only loaded
+// (from lib/) for the live map of classmates.
 function supabaseNet() {
-  let sb = null, session = null, profile = null, chan = null, peersCb = null, lastPresence = null;
+  const TOK = 'bf-token';
+  let token = null, me = null, chan = null, sb = null, peersCb = null, lastPresence = null;
+  const base = C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/';
+  async function rpc(fn, args) {
+    let r;
+    try {
+      r = await fetch(base + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey, Authorization: 'Bearer ' + C.supabaseAnonKey }, body: JSON.stringify(args || {}) });
+    } catch (e) { const er = new Error('Can\'t reach the class server. Check the internet connection.'); er.offline = true; throw er; }
+    const txt = await r.text(); let body = null; try { body = txt ? JSON.parse(txt) : null; } catch (e) { }
+    if (!r.ok) {
+      const msg = (body && body.message) || ('Server error ' + r.status);
+      const er = new Error(msg.replace(/^SIGNED_OUT: /, '')); if (/^SIGNED_OUT/.test(msg)) er.signedOut = true;
+      if (r.status === 404) er.message = 'The class server is not set up yet (run supabase/schema.sql).';
+      throw er;
+    }
+    if (body && body.error) throw new Error(body.error);
+    return body;
+  }
+  const keep = (t, remember) => { try { localStorage.removeItem(TOK); sessionStorage.removeItem(TOK); (remember ? localStorage : sessionStorage).setItem(TOK, t); } catch (e) { } };
+  const stored = () => { try { return localStorage.getItem(TOK) || sessionStorage.getItem(TOK); } catch (e) { return null; } };
+  const forget = () => { try { localStorage.removeItem(TOK); sessionStorage.removeItem(TOK); } catch (e) { } };
+  function signedIn(r, remember) {
+    if (remember !== undefined) keep(r.token || token, remember);
+    if (r.token) token = r.token;
+    me = r; api.uid = (r.code + ':' + r.name).toLowerCase(); api.isTeacher = !!r.teacher; api.needsSignIn = false;
+    api.profileName = r.name; api.classCode = r.code; api.classTitle = r.title || ''; api.firstTime = !!r.first;
+    return r;
+  }
+  // logging must never get in the way of playing
+  const quiet = (fn, args) => { if (token) rpc(fn, Object.assign({ p_token: token }, args)).catch(e => { if (e.signedOut) api.onSignedOut && api.onSignedOut(); }); };
   const api = {
-    mode: 'supabase', uid: null, isTeacher: false, email: '', needsSignIn: true,
+    mode: 'supabase', uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
     async init() {
-      if (!globalThis.supabase) await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'; sc.onload = ok; sc.onerror = () => fail(new Error('Supabase library did not load')); document.head.appendChild(sc); });
-      sb = globalThis.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey);
-      const { data } = await sb.auth.getSession();
-      session = data.session;
-      if (!session) return api;
-      const email = session.user.email || '';
-      if (C.allowedEmailDomain && !email.toLowerCase().endsWith('@' + C.allowedEmailDomain.toLowerCase())) {
-        await sb.auth.signOut(); session = null; api.error = 'Please sign in with your school account (@' + C.allowedEmailDomain + ').'; return api;
-      }
-      api.uid = session.user.id; api.email = email; api.needsSignIn = false;
-      const { data: p } = await sb.from('profiles').select('*').eq('id', api.uid).maybeSingle();
-      profile = p; api.isTeacher = !!(p && p.is_teacher);
-      api.profileName = (p && p.display_name) || (session.user.user_metadata && session.user.user_metadata.full_name) || '';
-      api.classCode = (p && p.class_code) || '';
+      token = stored();
+      if (!token) return api;
+      try { signedIn(await rpc('bf_resume', { p_token: token })); }
+      catch (e) { if (e.signedOut) { forget(); token = null; } else { api.error = e.message; api.offline = !!e.offline; } }
       return api;
     },
-    async signIn() {
-      await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href.split('#')[0], queryParams: C.allowedEmailDomain ? { hd: C.allowedEmailDomain } : {} } });
-    },
-    async signOut() { await sb.auth.signOut(); location.reload(); },
-    async setProfile(name, cls) {
-      if (!api.uid) return;
-      await sb.from('profiles').update({ display_name: name, class_code: cls }).eq('id', api.uid);
-    },
-    async loadState() {
-      if (!api.uid) return null;
-      const { data } = await sb.from('progress').select('state').eq('user_id', api.uid).maybeSingle();
-      return data ? data.state : null;
-    },
-    async saveState(G, sum) {
-      if (!api.uid) return;
-      const { error } = await sb.from('progress').upsert({ user_id: api.uid, state: G, summary: sum, updated_at: new Date().toISOString() });
-      if (error) throw error;
-    },
-    logAnswer(r) { if (api.uid) sb.from('answers').insert({ user_id: api.uid, question_id: r.id, topic: r.topic, tier: r.tier, correct: r.correct, attempt: r.attempt, earned: r.earned }).then(() => { }); },
-    logFlight(r) { if (api.uid) sb.from('flights').insert({ user_id: api.uid, mission: r.m, result: r.res, km: r.km, hours: r.h, fuel_used_l: r.used, fuel_bill: r.fuelBill, repair_bill: r.repair, build: r.build }).then(() => { }); },
+    // ---- signing in ----
+    async classNames(code) { const r = await rpc('bf_class_names', { p_code: code }); if (!r) throw new Error('No class has that code. Check it with your teacher.'); return r; },
+    async studentLogin(code, name, pin, remember) { return signedIn(await rpc('bf_student_login', { p_code: code, p_name: name, p_pin: pin }), remember); },
+    async teacherLogin(code, pw, remember) { return signedIn(await rpc('bf_teacher_login', { p_code: code, p_password: pw }), remember); },
+    async createClass(title, pw) { return signedIn(await rpc('bf_create_class', { p_title: title, p_password: pw }), true); },
+    async signOut() { const t = token; token = null; forget(); if (t) { try { await rpc('bf_sign_out', { p_token: t }); } catch (e) { } } },
+    // ---- saving ----
+    async loadState() { return me ? me.state || null : null; },
+    async saveState(G, sum) { if (!token) return; await rpc('bf_save', { p_token: token, p_state: G, p_summary: sum }); },
+    logAnswer(r) { quiet('bf_log_answer', { p: r }); },
+    logFlight(r) { quiet('bf_log_flight', { p: r }); },
+    logEvent(kind, data) { quiet('bf_log_event', { p_kind: kind, p_data: data }); },
+    async ghostSave(route, secs, path) { if (!token) return false; return rpc('bf_ghost_save', { p_token: token, p_route: route, p_secs: secs, p_path: path }); },
+    async ghosts(route) { if (!token) return []; return (await rpc('bf_ghosts', { p_token: token, p_route: route })) || []; },
+    // ---- class ----
     watchBoard(cls, cb) {
-      const load = async () => { const { data } = await sb.rpc('class_leaderboard', { code: cls || '' }); cb((data || []).map(r => ({ n: r.display_name, cls: r.class_code, top: r.top, acc: r.acc, earned: r.earned, rec: r.rec || {} }))); };
+      const load = () => token && rpc('bf_leaderboard', { p_token: token }).then(d => cb(d || [])).catch(() => { });
       load(); const t = setInterval(load, 30000); return () => clearInterval(t);
     },
+    watchSettings(cls, cb) {
+      const load = () => token ? rpc('bf_settings', { p_token: token }).then(d => cb(d || null)).catch(() => cb(null)) : cb(null);
+      load(); const t = setInterval(load, 60000); return () => clearInterval(t);
+    },
+    async saveSettings(cls, obj) { await rpc('bf_save_settings', { p_token: token, p_settings: obj }); },
     watchStudents(cb) {
       if (!api.isTeacher) return () => { };
-      const load = async () => { const { data } = await sb.from('progress').select('summary, updated_at, profiles!inner(display_name, class_code, email)'); cb((data || []).map(r => Object.assign({}, r.summary || {}, { name: r.profiles.display_name || r.profiles.email, cls: r.profiles.class_code, email: r.profiles.email, at: r.updated_at }))); };
+      const load = () => rpc('bf_roster', { p_token: token }).then(d => cb((d || []).map(r => Object.assign({}, r.summary || {}, { name: r.name, cls: api.classCode, at: r.at, id: r.id, hasPin: r.hasPin, locked: r.locked })))).catch(() => { });
       load(); const t = setInterval(load, 20000); return () => clearInterval(t);
     },
-    watchSettings(cls, cb) {
-      const load = async () => { const { data } = await sb.from('class_settings').select('settings').eq('class_code', clsKey(cls)).maybeSingle(); cb(data ? data.settings : null); };
-      load().catch(() => cb(null)); const t = setInterval(() => load().catch(() => { }), 60000); return () => clearInterval(t);
-    },
-    async saveSettings(cls, obj) {
-      if (!api.isTeacher) throw new Error('Only a teacher can change class settings.');
-      const { error } = await sb.from('class_settings').upsert({ class_code: clsKey(cls), settings: obj, updated_at: new Date().toISOString() });
-      if (error) throw error;
-    },
+    // ---- teacher ----
+    roster() { return rpc('bf_roster', { p_token: token }); },
+    addStudents(names) { return rpc('bf_add_students', { p_token: token, p_names: names }); },
+    resetPin(id) { return rpc('bf_reset_pin', { p_token: token, p_student: id }); },
+    renameStudent(id, name) { return rpc('bf_rename_student', { p_token: token, p_student: id, p_name: name }); },
+    removeStudent(id) { return rpc('bf_remove_student', { p_token: token, p_student: id }); },
+    changePassword(pw) { return rpc('bf_change_password', { p_token: token, p_password: pw }); },
+    report() { return rpc('bf_report', { p_token: token }); },
+    // ---- live map of classmates (Supabase Realtime presence) ----
     async joinClass(code, cb) {
       peersCb = cb;
+      try {
+        if (!globalThis.supabase) await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'lib/supabase.js'; sc.onload = ok; sc.onerror = () => fail(new Error('no realtime')); document.head.appendChild(sc); });
+        if (!sb) sb = globalThis.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false } });
+      } catch (e) { return; }
       if (chan) { await sb.removeChannel(chan); chan = null; }
-      const name = 'class-' + (code || 'open').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const name = 'bf-' + clsKey(api.classCode || code);
       chan = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId } } });
       const emit = () => {
         const st = chan.presenceState(), out = [];
@@ -113,7 +140,8 @@ function claudeNet() {
       await db.doc('students/' + api.uid).set({ g: G, sum, at: Date.now() });
       await db.doc('board/' + api.uid).set({ n: (G.name || '').slice(0, 40), cls: (G.cls || '').slice(0, 20), top: sum.top, acc: sum.acc, earned: G.earned, rec: sum.rec || {}, at: Date.now() });
     },
-    logAnswer() { }, logFlight() { },
+    logAnswer() { }, logFlight() { }, logEvent() { },
+    async ghostSave() { return false; }, async ghosts() { return []; },
     watchBoard(cls, cb) { if (!db) return () => { }; return db.collection('board').onSnapshot(s => cb(s.docs.map(d => d.data()).filter(r => !cls || r.cls === cls)), () => { }); },
     watchSettings(cls, cb) { if (!db) { cb(null); return () => { }; } return db.doc('classes/' + clsKey(cls)).onSnapshot(s => cb(s.exists ? JSON.parse(JSON.stringify(s.data().s || null)) : null), () => cb(null)); },
     async saveSettings(cls, obj) { if (!db || !api.isTeacher) throw new Error('Only the teacher can change class settings.'); await db.doc('classes/' + clsKey(cls)).set({ s: obj, at: Date.now() }); },
@@ -133,7 +161,7 @@ function claudeNet() {
 }
 
 function localNet() {
-  const api = { mode: 'local', uid: null, isTeacher: false, needsSignIn: false, async init() { return api; }, async loadState() { return null; }, async saveState() { }, logAnswer() { }, logFlight() { }, watchBoard() { return () => { }; }, watchStudents() { return () => { }; }, watchSettings(c, cb) { cb(null); return () => { }; }, async saveSettings() { throw new Error('Class settings need the class link.'); }, async joinClass() { }, presence() { } };
+  const api = { mode: 'local', uid: null, isTeacher: false, needsSignIn: false, async init() { return api; }, async loadState() { return null; }, async saveState() { }, logAnswer() { }, logFlight() { }, logEvent() { }, async ghostSave() { return false; }, async ghosts() { return []; }, watchBoard() { return () => { }; }, watchStudents() { return () => { }; }, watchSettings(c, cb) { cb(null); return () => { }; }, async saveSettings() { throw new Error('Class settings need the class link.'); }, async joinClass() { }, presence() { } };
   return api;
 }
 

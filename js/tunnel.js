@@ -83,6 +83,58 @@ globalThis.makeTunnel = function (deps) {
       view: { t: [0, 0, 0], r: 20, az: -1.15, el: 0.28 } },
   ];
   const PART = Object.fromEntries(PARTS.map(p => [p.id, p]));
+  // the parts list has two tabs, so it isn't a wall of buttons: the big ideas first, the fine-tuning after
+  const TABS = {
+    basic: [['Forces and air', ['forces', 'speed', 'pressure', 'thrust']], ['Wing', ['aoa', 'span']], ['Controls', ['ail', 'elev', 'rud']]],
+    adv: [['Air and load', ['air', 'weight']], ['Wing shape', ['inc', 'chord', 'sweep']], ['Body', ['nose', 'tail', 'gear']]],
+  };
+  const tabOf = id => TABS.adv.some(g => g[1].includes(id)) ? 'adv' : 'basic';
+  // ---------- Predict and test: guess first, then run the tunnel. The right answer comes from the same model ----------
+  const UP3 = ['It goes up', 'It stays about the same', 'It goes down'];
+  const dir = (m, thr = 0.03) => (A, B) => B[m] > A[m] * (1 + thr) ? 0 : B[m] < A[m] * (1 - thr) ? 2 : 1;
+  const kN = n => (n / 1000).toFixed(2) + ' kN';
+  const CHALL = [
+    { id: 'c_speed', lvl: 'basic', part: 'speed', title: 'Double the wind', q: 'The fan doubles the wind speed from 60 to 120 km/h. The wing stays at the same angle. What happens to the lift?',
+      opts: ['About the same', 'About 2 times as much', 'About 4 times as much'], from: { V: 60 / 3.6 }, to: { V: 120 / 3.6 },
+      judge: (A, B) => { const r = B.L / A.L; return r < 1.4 ? 0 : r < 3 ? 1 : 2; }, show: (A, B) => `Lift ${kN(A.L)} → ${kN(B.L)}: <b>× ${(B.L / A.L).toFixed(1)}</b>`,
+      why: 'Lift grows with the square of speed: 2 × 2 = 4. That is why a plane only needs a little more speed to carry a lot more weight, and why landing speed matters so much.' },
+    { id: 'c_aoa', lvl: 'basic', part: 'aoa', title: 'Nose up', q: 'Tilt the plane from 0° to 8° (still well below the stall). What happens to the lift?',
+      opts: UP3, from: { alpha: 0 }, to: { alpha: 8 }, judge: dir('L'), show: (A, B) => `Lift ${kN(A.L)} → ${kN(B.L)}`,
+      why: 'A bigger angle of attack turns more air downward, so the wing makes more lift (and more drag). It works until about 15°, where the air breaks away and the wing stalls.' },
+    { id: 'c_thr', lvl: 'basic', part: 'thrust', title: 'More throttle', q: 'Thrust and drag are balanced. Push the throttle from 25 % to 80 %. What will the plane do?',
+      opts: ['Speed up', 'Keep the same speed', 'Slow down'], from: { th: 0.25 }, to: { th: 0.8 },
+      judge: (A, B) => { const d = B.T - B.D; return Math.abs(d) < B.W * 0.01 ? 1 : d > 0 ? 0 : 2; }, show: (A, B) => `Thrust ${kN(A.T)} → ${kN(B.T)}, drag ${kN(B.D)}`,
+      why: 'Thrust now beats drag, so the plane speeds up. As it goes faster, drag grows until it matches thrust again at a new, higher top speed.' },
+    { id: 'c_span', lvl: 'basic', part: 'span', title: 'Long wings', q: 'Swap 8 m wings for 14 m wings with the same chord. Which plane gets more lift for each unit of drag, so it flies further on its fuel?',
+      opts: ['The 14 m wings', 'No difference', 'The 8 m wings'], from: { 'b.span': 8 }, to: { 'b.span': 14 }, judge: dir('LD'),
+      show: (A, B) => `Lift ÷ drag ${A.LD.toFixed(1)} → <b>${B.LD.toFixed(1)}</b>`,
+      why: 'Long, slender wings have weaker wingtip vortices, so less induced drag for the lift they make. Gliders and long-range planes have long wings for this reason.' },
+    { id: 'c_elev', lvl: 'basic', part: 'elev', title: 'Elevator up', live: true, q: 'Tilt the elevator (the back of the tailplane) up. Which way does the nose go?',
+      opts: ['Nose goes up', 'Nose goes down', 'Nothing happens'], from: { elev: 0 }, to: { elev: 1 },
+      judge: (A, B, r) => Math.abs(r.p) < 0.3 ? 2 : r.p > 0 ? 0 : 1, show: (A, B, r) => `The nose swung <b>${Math.abs(r.p).toFixed(1)}° ${r.p > 0 ? 'up' : 'down'}</b>`,
+      why: 'Air hits the raised elevator and pushes the tail down. The plane pivots around its middle, so the nose swings up. Pull back on the stick and the elevator goes up.' },
+    { id: 'c_ail', lvl: 'basic', part: 'ail', title: 'Roll right', live: true, q: 'The stick goes right: the right aileron tilts up and the left one tilts down. Which way does the plane roll?',
+      opts: ['It rolls right', 'It rolls left', 'It doesn\'t roll'], from: { ail: 0 }, to: { ail: 1 },
+      judge: (A, B, r) => Math.abs(r.r) < 1 ? 2 : r.r > 0 ? 0 : 1, show: (A, B, r) => `The plane rolled <b>${Math.abs(r.r).toFixed(0)}° ${r.r > 0 ? 'right' : 'left'}</b>`,
+      why: 'The aileron that goes down adds lift on the left wing; the one that goes up spoils lift on the right. The left wing rises, the right drops: a roll to the right.' },
+    { id: 'c_air', lvl: 'adv', part: 'air', title: 'Thin air', q: 'Same speed and angle, but at 6,000 m instead of sea level. What happens to the lift?',
+      opts: UP3, from: { h: 0 }, to: { h: 6000 }, judge: dir('L'), show: (A, B) => `Lift ${kN(A.L)} → ${kN(B.L)}`,
+      why: 'At 6,000 m the air is only about half as dense, so the wing meets half as much air each second and makes about half the lift. Up high, planes must fly faster.' },
+    { id: 'c_fuel', lvl: 'adv', part: 'weight', title: 'Full tank', q: 'Fill the tank from 10 % to full. Same speed and angle. What will the plane do?',
+      opts: ['Climb', 'Fly level', 'Sink'], from: { fuel: 0.1 }, to: { fuel: 1 },
+      judge: (A, B) => { const d = B.L - B.W; return Math.abs(d) < B.W * 0.03 ? 1 : d > 0 ? 0 : 2; }, show: (A, B) => `Weight ${kN(A.W)} → ${kN(B.W)}, lift ${kN(B.L)}`,
+      why: 'Fuel is heavy. The lift didn\'t change but the weight went up, so weight now beats lift and the plane sinks. It would need more speed or a bigger angle to stay level.' },
+    { id: 'c_nose', lvl: 'adv', part: 'nose', title: 'Pointed nose', q: 'Swap a blunt nose for a long, pointed one. What happens to the drag?',
+      opts: UP3, from: { 'b.nose': 0 }, to: { 'b.nose': 1 }, judge: dir('D'), show: (A, B) => `Drag ${kN(A.D)} → ${kN(B.D)}`,
+      why: 'Air piles up in front of a blunt nose (high pressure) and pushes back. A pointed nose lets it slide around: less form drag.' },
+    { id: 'c_gear', lvl: 'adv', part: 'gear', title: 'Gear up', q: 'Raise the landing gear into the body. What happens to the drag?',
+      opts: UP3, from: { gear: true }, to: { gear: false }, judge: dir('D', 0.02), show: (A, B) => `Drag ${kN(A.D)} → ${kN(B.D)}`,
+      why: 'Wheels hanging in the wind add drag. Tucking them away makes the plane slipperier, so it is faster on the same fuel.' },
+    { id: 'c_sweep', lvl: 'adv', part: 'sweep', title: 'Swept wings', q: 'Sweep the wings back 30°. At the same speed and angle, what happens to the lift?',
+      opts: UP3, from: { 'b.sweep': 0 }, to: { 'b.sweep': 30 }, judge: dir('L'), show: (A, B) => `Lift ${kN(A.L)} → ${kN(B.L)}`,
+      why: 'Only the part of the airflow straight across a swept wing makes lift, so lift drops. Jets sweep their wings anyway because it delays shock waves near the speed of sound.' },
+  ];
+  const CH = Object.fromEntries(CHALL.map(c => [c.id, c]));
   const getV = k => k.startsWith('b.') ? S.b[k.slice(2)] : S[k];
   const setV = (k, v) => { if (k.startsWith('b.')) { S.b[k.slice(2)] = v; markBuild(); } else S[k] = v; };
 
@@ -213,12 +265,7 @@ globalThis.makeTunnel = function (deps) {
   let F = {};
   function physics(dt) {
     if (S.dirty) rebuildPlane();
-    const r = P.rho(S.h), q = 0.5 * r * S.V * S.V, qn = q / (0.5 * 1.225 * 35 * 35);
-    const th = S.alpha + R.p; // body angle to the airflow
-    const aw = th + S.b.inc, stalled = aw > P.A_STALL;
-    const CL = s.clK * P.CLof(aw), CD = s.CD0 + (S.gear ? s.gearCD : 0) + s.k * CL * CL + P.cdWave(S.V, S.h, s.Mc) + (stalled ? 0.25 : 0);
-    const L = q * s.S * CL, D = q * s.S * CD + q * s.sideA * Math.sin(th * D2R) ** 2, Tn = P.thrust(s, S.th, S.V, S.h);
-    const W = (s.empty + S.fuel * s.fuelKg) * P.g;
+    const A = aero(S, s, S.alpha + R.p), qn = A.q / (0.5 * 1.225 * 35 * 35);
     // the plane can swing on its stand: control surfaces push it, its own stability (tail, wings) pushes back
     const stab = 0.6 + 1.4 * s.Vh / 0.55, dampP = 0.15 + 0.5 * (s.tailK || 1) * Math.sqrt(qn);
     R.pv += (qn * (12 * S.elev * (s.tailK || 1) - stab * R.p) - 0.35 * R.p - dampP * R.pv) * dt * 6;
@@ -228,8 +275,18 @@ globalThis.makeTunnel = function (deps) {
     R.r = clamp(R.r + R.rv * dt, -35, 35);
     R.yv += (qn * 9 * S.rud * Math.sqrt(s.tailK || 1) - (0.5 + 1.2 * qn * (s.tailK || 1)) * R.y - 1.5 * R.yv) * dt * 4;
     R.y = clamp(R.y + R.yv * dt, -20, 20);
-    F = { q, r, CL, CD, L, D, T: Tn, W, aw, stalled, th };
+    F = A;
   }
+  // the forces for a tunnel state st (speed, height, throttle, gear, fuel, build) with the body at angle th
+  function aero(st, ss, th) {
+    const r = P.rho(st.h), q = 0.5 * r * st.V * st.V;
+    const aw = th + st.b.inc, stalled = aw > P.A_STALL;
+    const CL = ss.clK * P.CLof(aw), CD = ss.CD0 + (st.gear ? ss.gearCD : 0) + ss.k * CL * CL + P.cdWave(st.V, st.h, ss.Mc) + (stalled ? 0.25 : 0);
+    const L = q * ss.S * CL, D = q * ss.S * CD + q * ss.sideA * Math.sin(th * D2R) ** 2, T = P.thrust(ss, st.th, st.V, st.h);
+    const W = (ss.empty + st.fuel * ss.fuelKg) * P.g;
+    return { q, r, CL, CD, L, D, T, W, aw, stalled, th, Di: q * ss.S * ss.k * CL * CL };
+  }
+  const aeroOf = st => aero(st, P.stats(st.b), st.alpha);
   function bump() { R.pv += 22; R.rv += 10; }
 
   // ---------- Airflow ----------
@@ -517,22 +574,99 @@ globalThis.makeTunnel = function (deps) {
   function onWheel(e) { if (!active) return; e.preventDefault(); view.r = clamp(view.r * (e.deltaY > 0 ? 1.12 : 0.89), 3, 45); if (view.goal) view.goal.r = view.r; }
 
   // ---------- Side panels ----------
+  S.tab = 'basic'; S.ch = null;
+  const ch = deps.ch || {};
   function partsList() {
-    let h = '', grp = '';
-    for (const p of PARTS) { if (p.group && p.group !== grp) { grp = p.group; h += `<h4>${grp}</h4>`; } h += `<button data-tp="${p.id}" aria-pressed="${p.id === S.sel}"><span class="ic" aria-hidden="true">${p.icon}</span>${p.name}</button>`; }
+    const lockAdv = ch.locked && ch.locked();
+    let h = `<div class="tnTabs" role="tablist">${[['basic', 'Basic'], ['adv', 'Advanced'], ['ch', '🎯 Predict and test']].map(([k, n]) => `<button role="tab" data-ttab="${k}" aria-selected="${S.tab === k}"${k === 'adv' && lockAdv ? ' class="locked" title="Sign in to use the advanced parts"' : ''}>${n}</button>`).join('')}</div>`;
+    if (S.tab === 'ch') {
+      const done = CHALL.filter(c => ch.done && ch.done(c.id)).length;
+      h += `<p class="tnChHead">Guess first, then run the test. ${done} of ${CHALL.length} done.</p>`;
+      let lv = '';
+      for (const c of CHALL) {
+        if (c.lvl !== lv) { lv = c.lvl; h += `<h4>${lv === 'adv' ? 'Advanced' : 'Basic'}</h4>`; }
+        const d = ch.done && ch.done(c.id), lock = c.lvl === 'adv' && lockAdv;
+        h += `<button data-tc="${c.id}" aria-pressed="${!!(S.ch && S.ch.c === c)}"${lock ? ' class="locked"' : ''}><span class="ic" aria-hidden="true">${d ? (d.right ? '✓' : '•') : '?'}</span>${c.title}</button>`;
+      }
+    } else for (const [g, ids] of TABS[S.tab]) {
+      h += `<h4>${g}</h4>`;
+      for (const id of ids) { const p = PART[id]; h += `<button data-tp="${p.id}" aria-pressed="${p.id === S.sel}"><span class="ic" aria-hidden="true">${p.icon}</span>${p.name}</button>`; }
+    }
     els.parts.innerHTML = h + '<button class="tnReset" data-treset>Reset the plane</button>';
   }
+  function resetPlane() {
+    S.b = Object.assign({}, BASE); Object.assign(S, { V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6 }); Object.assign(R, { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 });
+    rebuildPlane(); if (plane) M.setGear(plane, 0);
+  }
+  // set every key of a challenge state (b.* are build keys)
+  const apply = st => { for (const k in st) setV(k, st[k]); if ('gear' in st && plane) M.setGear(plane, S.gear ? 0 : 1); };
+  const snapState = () => ({ b: Object.assign({}, S.b), V: S.V, h: S.h, th: S.th, alpha: S.alpha, gear: S.gear, fuel: S.fuel });
+  function startCh(id) {
+    const c = CH[id]; if (!c) return;
+    if (c.lvl === 'adv' && ch.locked && ch.locked()) return ch.toast && ch.toast('The advanced challenges need a class sign-in.');
+    resetPlane(); apply(c.from);
+    S.tab = 'ch'; S.ch = { c, pick: null, phase: 'ask', since: performance.now() };
+    S.sel = c.part; partsList(); placeHandle();
+    if (geo) { const h = rakeHome(c.part, geo); S.rakeY = h.y; setRake(h.f); }
+    focus(PART[c.part]); panel();
+  }
+  function runCh() {
+    const k = S.ch; if (!k || k.pick === null || k.phase !== 'ask') return;
+    apply(k.c.from); Object.assign(R, { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 });
+    k.A = aeroOf(snapState()); k.phase = 'run'; k.t0 = -1; panel();
+  }
+  // during the test the changed value glides from before to after, so students watch it happen
+  function animCh(t) {
+    const k = S.ch; if (!k || k.phase !== 'run') return;
+    if (k.t0 < 0) { k.t0 = t; k.base = {}; for (const key in k.c.to) k.base[key] = typeof k.c.from[key] === 'number' ? k.c.from[key] : getV(key); }
+    const f = clamp((t - k.t0) / 1.6, 0, 1), e = f * f * (3 - 2 * f), st = {};
+    for (const key in k.c.to) { const a = k.base[key], b = k.c.to[key]; st[key] = typeof b === 'number' ? a + (b - a) * e : (f >= 0.5 ? b : a); }
+    apply(st);
+    const rng = els.info.querySelector('#tnRange'), p = PART[S.sel];
+    if (rng && p.key) { rng.value = getV(p.key); const v = els.info.querySelector('#tnVal'); if (v) v.textContent = p.fmt(getV(p.key)); }
+    if (t - k.t0 > (k.c.live ? 3.2 : 2.2)) finishCh();
+  }
+  function finishCh() {
+    const k = S.ch; k.B = aeroOf(snapState()); k.r = { p: R.p, r: R.r, y: R.y };
+    k.A.LD = k.A.L / k.A.D; k.B.LD = k.B.L / k.B.D;
+    k.right = k.c.judge(k.A, k.B, k.r); k.ok = k.right === k.pick; k.phase = 'done';
+    k.gain = ch.finish ? ch.finish(k.c, k.c.opts[k.pick], k.ok, k.c.opts[k.right], Math.round((performance.now() - k.since) / 1000)) : 0;
+    partsList(); panel();
+  }
+  function chCard() {
+    const k = S.ch, c = k.c, i = CHALL.indexOf(c);
+    let h = `<div class="tnCh"><div class="tnChTop">🎯 Predict and test · ${i + 1} of ${CHALL.length}</div><p class="tnChQ">${c.q}</p>`;
+    if (k.phase === 'ask') {
+      h += `<div class="tnPick" role="radiogroup">${c.opts.map((o, j) => `<button role="radio" data-pick="${j}" aria-checked="${k.pick === j}">${o}</button>`).join('')}</div>
+        <button class="go" id="tnRun" ${k.pick === null ? 'disabled' : ''}>Run the test ▶</button><p class="dim tnHint">Pick your prediction first. Then watch the plane and the numbers.</p>`;
+    } else if (k.phase === 'run') h += `<p class="tnRunning">Testing… watch the plane and the numbers below.</p>`;
+    else {
+      h += `<p class="tnRes ${k.ok ? 'good' : 'bad'}"><b>${k.ok ? '✓ Your prediction was right!' : '✗ Not what you predicted.'}</b> ${k.ok ? '' : 'You said “' + c.opts[k.pick] + '”. '}The tunnel says: <b>${c.opts[k.right]}</b>.${k.gain ? ' <span class="pay">+$' + k.gain + '</span>' : ''}</p>
+        <p class="tnMeasure">${c.show(k.A, k.B, k.r)}</p><p>${c.why}</p>
+        <label class="tnWhy">Explain it in your own words (your teacher reads these):<textarea id="tnWhyTxt" rows="2" maxlength="400" placeholder="It happened because…">${k.note || ''}</textarea></label>
+        <div class="tnBtns"><button id="tnWhySave">Save my explanation</button>${i < CHALL.length - 1 ? '<button class="go" id="tnNextCh">Next challenge ›</button>' : ''}<button id="tnAgain">Try it again</button></div>`;
+    }
+    return h + '</div>';
+  }
   function select(id) {
+    S.ch = null; if (S.tab === 'ch' || !TABS[S.tab].some(g => g[1].includes(id))) S.tab = tabOf(id);
+    noteTime(id);
     S.sel = id; partsList(); placeHandle();
     if (geo) { const h = rakeHome(id, geo); S.rakeY = h.y; setRake(h.f); }
     focus(PART[id]); panel();
   }
-  let lastPanel = 0;
+  let lastPanel = 0, partT = 0, partId = '';
+  // how long students spend on each part, for the teacher
+  function noteTime(next) { const now = performance.now(); if (partId && partT && ch.usage) { const secs = Math.round((now - partT) / 1000); if (secs >= 5) ch.usage(partId, secs); } partId = next; partT = now; }
   function panel(quick) {
     const p = PART[S.sel]; if (!p) return;
     const ctrl = p.toggle ? `<label class="tnTog"><input type="checkbox" id="tnGear" ${S.gear ? 'checked' : ''}> Gear down</label>`
       : p.key ? `<label class="tnSl"><span>${p.name}: <b id="tnVal">${p.fmt(getV(p.key))}</b></span><input type="range" id="tnRange" min="${p.min}" max="${p.max}" step="${p.step}" value="${getV(p.key)}"></label>` : '';
-    if (!quick || !els.info.querySelector('#tnRange')) {
+    els.info.classList.toggle('chMode', !!S.ch);
+    if (S.ch) {
+      els.info.innerHTML = `<div class="tnScroll">${chCard()}${S.ch.phase !== 'ask' ? ctrl : ''}<div class="tnNums" id="tnNums"></div></div><div id="tnState" aria-live="polite"></div>`;
+      lastState = '';
+    } else if (!quick || !els.info.querySelector('#tnRange')) {
       els.info.innerHTML = `<div class="tnScroll"><h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
         <p class="tnRake">Smoke comes from the <b>smoke rake</b>: drag it, or use the slider above the view, to move it from tip to tip. <span style="color:#7aa2ff">Blue</span> = fast air, low pressure. <span style="color:#ff7a6a">Red</span> = slowed air, high pressure.</p>
         ${p.at ? '<p class="dim tnHint">Drag the pink arrow on the plane, or use the slider. Drag anywhere else to look around; scroll to zoom.</p>' : '<p class="dim tnHint">Drag to look around; scroll to zoom.</p>'}
@@ -589,10 +723,17 @@ globalThis.makeTunnel = function (deps) {
   function wire() {
     els.parts.addEventListener('click', e => {
       const b = e.target.closest('[data-tp]'); if (b) return select(b.dataset.tp);
-      if (e.target.closest('[data-treset]')) { S.b = Object.assign({}, BASE); Object.assign(S, { V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6 }); Object.assign(R, { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 }); rebuildPlane(); select(S.sel); }
+      const c = e.target.closest('[data-tc]'); if (c) return startCh(c.dataset.tc);
+      const tb = e.target.closest('[data-ttab]');
+      if (tb) {
+        if (tb.dataset.ttab === 'adv' && ch.locked && ch.locked()) return ch.toast && ch.toast('The advanced parts need a class sign-in. The demo has the basic ones.');
+        S.tab = tb.dataset.ttab; if (S.tab !== 'ch' && S.ch) { S.ch = null; panel(); } partsList(); return;
+      }
+      if (e.target.closest('[data-treset]')) { resetPlane(); S.ch ? startCh(S.ch.c.id) : select(S.sel); }
     });
     els.info.addEventListener('input', e => {
       const p = PART[S.sel];
+      if (S.ch && S.ch.phase === 'run') return;
       if (e.target.id === 'tnRange') { setV(p.key, +e.target.value); $q('#tnVal').textContent = p.fmt(getV(p.key)); }
       if (e.target.id === 'tnGear') { S.gear = e.target.checked; M.setGear(plane, S.gear ? 0 : 1); }
     });
@@ -602,7 +743,18 @@ globalThis.makeTunnel = function (deps) {
     if (fg) { fg.checked = showForces; fg.addEventListener('change', () => { showForces = fg.checked; try { localStorage.setItem(FORCES_KEY, showForces ? 'on' : 'off'); } catch (e) {} }); }
     const tg = document.getElementById('tnTrails');
     if (tg) { tg.checked = trails; tg.addEventListener('change', () => { trails = tg.checked; try { localStorage.setItem(TRAILS_KEY, trails ? 'on' : 'off'); } catch (e) {} }); }
-    els.info.addEventListener('click', e => { if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]); });
+    els.info.addEventListener('click', e => {
+      if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]);
+      const k = S.ch; if (!k) return;
+      const pk = e.target.closest('[data-pick]'); if (pk && k.phase === 'ask') { k.pick = +pk.dataset.pick; panel(); return; }
+      if (e.target.id === 'tnRun') runCh();
+      if (e.target.id === 'tnAgain') startCh(k.c.id);
+      if (e.target.id === 'tnNextCh') { const n = CHALL[CHALL.indexOf(k.c) + 1]; if (n) startCh(n.id); }
+      if (e.target.id === 'tnWhySave') {
+        const t = ($q('#tnWhyTxt').value || '').trim(); if (!t) return;
+        k.note = t; if (ch.explain) ch.explain(k.c, t, k.ok, k.c.opts[k.pick]); e.target.textContent = 'Saved ✓'; e.target.disabled = true;
+      }
+    });
   }
 
   // ---------- Each frame ----------
@@ -612,6 +764,7 @@ globalThis.makeTunnel = function (deps) {
     // safety net for slow computers: if smoke trails keep the frame rate under about 24 fps, fall back to thin streaks
     if (trails && dt > 0) { slow = slow * 0.97 + (dt > 1 / 24 ? 0.03 : 0); if (slow > 0.8 && t > 6) { trails = false; slow = 0; const tg = document.getElementById('tnTrails'); if (tg) { tg.checked = false; tg.parentNode.title = 'Turned off because this computer was running slowly. Tick to turn back on.'; } } }
     dt = Math.min(dt, 0.05);
+    animCh(t);
     physics(dt);
     // attitude: the stand sets the angle of attack; the plane swings a little around it
     rig.rotation.set((S.alpha + R.p) * D2R, -R.y * D2R, -R.r * D2R);
@@ -659,7 +812,8 @@ globalThis.makeTunnel = function (deps) {
       }
       active = true; panel();
     },
-    unmount() { active = false; ptr = null; },
+    unmount() { active = false; ptr = null; noteTime(''); },
+    challenges: CHALL, startCh, refresh() { if (built) { partsList(); if (S.ch) panel(); } },
     frame(dt, t) { if (!active || !host) return; const asp = deps.sizeTo(host); cam.aspect = asp; cam.updateProjectionMatrix(); frame(dt, t, deps.renderer()); },
     partName: id => (PART[id] || {}).name || '',
     get state() { return S; }, get forces() { return F; }, get geo() { return geo; }, select,

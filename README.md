@@ -8,33 +8,37 @@ Students build a plane, earn money in Ground School by answering flight question
 
 | Where it runs | Accounts and data | Multiplayer |
 |---|---|---|
+| Your own hosting + Supabase (fill in `js/config.js`) | Class code + first name + 4-digit PIN, Supabase Postgres | Supabase Realtime presence |
 | Published claude.ai artifact | Claude sign-in, artifact database | artifact rooms |
-| Your own hosting + Supabase (fill in `js/config.js`) | Google sign-in, Supabase Postgres | Supabase Realtime presence |
 | Opened as plain files, no config | Local only (browser storage) | none |
 
-## Supabase setup (about 15 minutes)
+Every version has a **Try the demo** button on the sign-in screen: no sign-in and nothing saved. It has 8 ground school questions, two short hops plus free fly, the basic wind tunnel parts and challenges, and no Class tab.
 
-1. Create a free project at supabase.com.
-2. **SQL Editor:** paste all of `supabase/schema.sql` and run it. It creates `profiles`, `progress`, `answers` and `flights`, with row-level security. Students see only their own rows; teachers see everyone.
-3. **Authentication → Providers → Google:** turn it on. Make an OAuth client in Google Cloud Console (type: Web application) and add the redirect URL Supabase shows you. Paste the client ID and secret back into Supabase.
-4. **Authentication → URL Configuration:** set the Site URL to where you host the game, for example `https://yourname.github.io/flightgame/`, and add it under Redirect URLs.
-5. **Project Settings → API:** copy the Project URL and the `anon` public key into `js/config.js`:
+## Signing in (like Blomidon Millworks and Fundy Garage)
+
+No emails, and no full names.
+- **Teacher**: on the sign-in screen pick *I'm the teacher → Make a new class*, give the class a name and a teacher password (6 or more characters). The game makes a class code such as `FLY-7KQ2M`. Write it on the board.
+- **Class list**: in the Class tab, type the students' first names or nicknames, one per line (add an initial if two share a name). Names with `@` or symbols are refused.
+- **Students**: type the code, tap their name, and make up a 4-digit PIN the first time. "Remember me" keeps them signed in on that Chromebook. Five wrong PINs lock that name for 5 minutes.
+- **Forgotten PIN**: *Reset PIN* in the class list. The student makes a new one next time; their progress is kept. *Rename* and *Remove* are there too, and the teacher password can be changed under the list.
+- The browser keeps only a random session token. PINs and passwords are stored as bcrypt hashes on the server and never reach the page.
+
+## Supabase setup (about 10 minutes)
+
+1. Create a free project at supabase.com. **Pick a Canadian region (Central Canada)**: student data then stays in Canada, which matters for Nova Scotia's PIIDPA. Check with your school board before using it with a class.
+2. **SQL Editor:** paste all of `supabase/schema.sql` and run it. It creates the `bf_` tables (classes, students, sessions, answers, flights, events, ghosts) with row-level security on and no direct access: the page can only call the `bf_` database functions. It is safe to run again after an update, and it does not touch other games in the same project (Blomidon Millworks' `acm_` tables, for example).
+3. **Project Settings → API:** copy the Project URL and the `anon` public key into `js/config.js`:
    ```js
    globalThis.GAME_CONFIG = {
      supabaseUrl: 'https://xxxx.supabase.co',
-     supabaseAnonKey: 'eyJ...',      // the anon key is meant to be public; RLS protects the data
-     allowedEmailDomain: 'nsstudent.ca', // optional: only accept school Google accounts
-     presenceSeconds: 2               // how often each plane broadcasts its position
+     supabaseAnonKey: 'eyJ...',  // the anon key is meant to be public; the database functions check every request
+     presenceSeconds: 2           // how often each plane broadcasts its position
    };
    ```
    Never put the `service_role` key in this file.
-6. Sign in to the game once yourself. Then make yourself a teacher in the SQL Editor:
-   ```sql
-   update profiles set is_teacher = true where email = 'you@school.ca';
-   ```
-   Reload the game. The Class tab now shows the teacher table and a CSV copy button.
+4. Open the game, choose *I'm the teacher → Make a new class*, and add your students' names.
 
-Students get accounts automatically the first time they sign in with Google. They type a display name and class code once (for example `EPT11-B`). Classmates with the same code share a leaderboard and see each other's planes.
+No Google or email setup is needed.
 
 ## Satellite terrain (GeoFS-style), optional
 
@@ -102,11 +106,10 @@ How it behaves:
 
 The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m wing with a 1.4 m chord, the Trainer body and the Flat-Four engine.
 - **What students see**: smoke streaks show the airflow. Faster streaks are longer, and colour shows pressure: blue is fast air at low pressure, red is slowed air at high pressure. The four forces are drawn as arrows with their values.
-- **Parts on the left**:
-  - Forces and air: four forces, airspeed, air density (altitude), low and high pressure, thrust
-  - Wing: angle of attack, wing angle, span, chord, sweep
-  - Controls: ailerons, elevator, rudder
-  - Body: nose, tail size, landing gear, weight
+- **Parts on the left**, in two tabs:
+  - Basic: the four forces, airspeed, low and high pressure, thrust, angle of attack, wingspan, ailerons, elevator, rudder
+  - Advanced: air density (altitude), weight, wing angle, chord, sweep, nose shape, tail size, landing gear
+- **Predict and test** (third tab): 11 challenges. Students pick a prediction first ("the fan doubles the wind speed: what happens to the lift?"), then press *Run the test* and watch the value change on the plane. The right answer is worked out by the same physics, so it always matches what they see. The first try pays $150 for a right prediction and $50 for doing it at all. Afterwards they can write an explanation in their own words, which the teacher sees.
 - **Picking a part** flies the camera to it and adds a pink arrow on the plane. Students drag the arrow (or use the slider) and the plane responds: it swings on its stand, the smoke and arrows change, and the panel explains what happened and whether the plane would climb, sink, speed up or slow down. "Give it a bump" shows how the tail steadies the plane.
 - **Smoke trails and pressure colours**: each puff of smoke leaves a short trail that keeps the colour it had at each point, so students can see the air turn blue as it speeds over the wing and red as it slows underneath. A checkbox on the view ("smoke trails") switches back to thin streaks; the tunnel does this by itself if a computer can't keep up.
 - **Smoke rake and pressure map**: all the smoke comes from a smoke rake (a comb of nozzles) in front of the plane, as in a real smoke tunnel. Students drag the rake, or use the Smoke rake slider at the top of the view, to slide it from past the left wingtip, through the nose, to past the right wingtip; a label says where it is. Picking a part puts the rake in a useful spot first (through the nose for thrust and nose shape, at the tip for wingspan, on the tailplane for the elevator and tail). A see-through coloured slice along the rake shows the pressure: blue for low, red for high. In a stall the churning air over the wing shows white.
@@ -117,16 +120,39 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
 - **Wings** are shaped like a real airfoil (low-poly): a rounded, teardrop leading edge, thickest about a third of the way back, and a thin trailing edge. The game's planes use the same shape.
 - **Mouse look**: drag anywhere to look around and scroll to zoom. The same works in flight: drag the view to swing the camera around your plane, and it drifts back behind after a moment. Double-click resets it.
 
+## Short hops, ghost races and in-flight events
+
+- **Short hops** (Missions tab, at the top): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They are open from the start, and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
+- **Ghost races**: each finished hop saves the flight path. Next time the fastest classmate's ghost (and your own best) flies alongside, see-through, and the top bar shows how far ahead or behind you are. The debrief says whether you beat it. The hop cards show your best time and the class best.
+- **In-flight events**: once per flight, something happens part-way: carburettor icing, a stronger headwind, a red alternator light, rough air, or ice on the wings. The game pauses and asks what to do. A good choice pays $40; a poor one costs fuel or a repair bill, with an explanation either way. Teachers see the choices in the data.
+
+## Sound and the first-run guide
+
+- Engine sound (piston or jet), wind that rises with airspeed, and a stall-warning horn, all made in the browser. The speaker button in flight (or **N**) mutes it, and the choice is remembered. It starts quiet on purpose.
+- New students get a three-step guide card in the corner: answer 3 questions, change the plane in the Hangar, fly the Valley hop. It never blocks the game and can be skipped.
+
+## Chromebooks and school networks
+
+- Three.js, supabase-js and the fonts are in `lib/`, so the game itself loads only from your own host and the Supabase project. Only the optional satellite map loads from outside (CesiumJS from jsDelivr, `*.cesium.com`, and Bing's `*.virtualearth.net`). If those are blocked, flights use the chart map.
+- If the frame rate stays under about 28 fps, the game draws fewer pixels by itself (remembered on that Chromebook), and on the satellite map it suggests the faster chart map. The tunnel also turns off smoke trails on slow computers.
+- Laid out for 1366 × 768 screens, including the browser bar.
+
 ## Hosting
 
-Any static host works: GitHub Pages, Netlify or Cloudflare Pages. Upload the folder as is. `index.html` loads Three.js from cdnjs, and supabase-js and CesiumJS from jsDelivr, so school filters must allow those CDNs (plus `*.cesium.com` and Bing's `*.virtualearth.net` for satellite imagery).
+Any static host works: GitHub Pages, Netlify or Cloudflare Pages. Upload the folder as is. Without a Supabase URL in `js/config.js`, the game saves on each computer only.
 
 ## Data for assessment
 
-- `answers`: every question attempt (question id, topic, tier, correct, attempt number, money earned, time).
-- `flights`: every flight (mission, result, distance, hours, fuel used, fuel bill, repair bill, plane build).
-- `progress`: each student's save and a summary row.
-- The view `answer_stats` shows the accuracy for each question, so you can spot hard ones.
+The teacher's Class tab has **What the class understands**:
+- right-first-try by topic, with the average time per answer;
+- the trickiest questions, with the most common wrong answer (the misconception to teach);
+- students who answer very fast (under 2.5 s), who may be guessing for money;
+- predict-and-test results for each wind tunnel challenge, and students' explanations;
+- time and use per student: answers, predictions, tunnel parts tried, tunnel minutes, flights, total minutes.
+
+Below it are the older all-students table and a CSV copy button for Sheets. In Supabase the raw data is in `bf_answers` (each attempt with the option picked and the time taken), `bf_flights`, `bf_events` (tab time, tunnel use, predictions, explanations, in-flight choices) and `bf_ghosts`.
+
+To discourage guessing, a wrong answer holds the Next button for 3 seconds (6 seconds after a very fast guess) so the explanation gets read.
 
 ## Realtime limits
 
@@ -134,6 +160,6 @@ The Supabase free tier allows roughly 100 Realtime messages per second for the w
 
 ## Tuning
 
-- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR` and `MISSION_BONUS`.
+- Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
 - Parts are in `js/physics.js`.
 - Questions are in `js/questions.js`. The correct answer is always listed first; the game shuffles the choices.

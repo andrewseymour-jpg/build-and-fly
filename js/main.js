@@ -14,7 +14,10 @@ const fromXY = (x, y) => [x / KX + LON0, y / KY + LAT0];
 const AIR = {
   HFX: { elev: 145, name: 'Halifax', code: 'CYHZ', lon: -63.51, lat: 44.88, rw: 0.40 },
   YZX: { elev: 28, name: 'Greenwood', code: 'CYZX', lon: -64.917, lat: 44.984, rw: 1.10, lx: -12, ly: -14, la: 'right' },
-  YQM: { elev: 71, name: 'Moncton', code: 'CYQM', lon: -64.68, lat: 46.11, rw: 1.0, lx: 12, ly: -16 },
+  YQI: { elev: 43, name: 'Yarmouth', code: 'CYQI', lon: -66.088, lat: 43.827, rw: 1.0, lx: -12, ly: 18, la: 'right' },
+  YYG: { elev: 49, name: 'Charlottetown', code: 'CYYG', lon: -63.121, lat: 46.290, rw: 0.52, lx: 0, ly: -18, la: 'center' },
+  BAD: { elev: 60, name: 'Baddeck', code: 'Baddeck', lon: -60.73, lat: 46.12, rw: 0.9, lx: 0, ly: 20, la: 'center' },
+  YQM: { elev: 71, name: 'Moncton', code: 'CYQM', lon: -64.68, lat: 46.11, rw: 1.0, lx: -12, ly: -16, la: 'right' },
   YFC: { elev: 21, name: 'Fredericton', code: 'CYFC', lon: -66.54, lat: 45.87, rw: 1.6, lx: -12, ly: 20, la: 'right' },
   YQB: { elev: 74, name: 'Québec City', code: 'CYQB', lon: -71.39, lat: 46.79, rw: 0.5 },
   YOW: { elev: 114, name: 'Ottawa', code: 'CYOW', lon: -75.67, lat: 45.32, rw: 0.25 },
@@ -64,14 +67,29 @@ const MISSIONS = [
   { id: 'm5', name: 'Toronto', legs: ['HFX', 'YYZ'], blurb: 'The big one: all the way to Pearson, usually into a westerly headwind.' },
   { id: 'm6', name: 'Toronto and back', legs: ['HFX', 'YYZ', 'HFX'], blurb: 'Nonstop round trip. Fly over Pearson and come home on one tank before sunset. Headwind out, tailwind home.' },
 ];
-MISSIONS.forEach(m => { m.km = 0; m.legInfo = []; for (let i = 1; i < m.legs.length; i++) { const a = AIR[m.legs[i - 1]], b = AIR[m.legs[i]], km = dist(a, b) / 1000; m.km += km; m.legInfo.push({ km, brg: Math.atan2(b.x - a.x, b.y - a.y) }); } });
+// Short hops around the Maritimes: 20 to 60 minutes each, open from the start, with ghost races against classmates
+const HOPS = [
+  { id: 'h1', name: 'Valley hop', legs: ['HFX', 'YZX'], blurb: 'Halifax to Greenwood, over the hills into the Annapolis Valley.' },
+  { id: 'h2', name: 'Island run', legs: ['YQM', 'YYG'], blurb: 'Moncton to Charlottetown, across the Northumberland Strait.' },
+  { id: 'h3', name: 'Fundy shore', legs: ['YZX', 'YQI'], blurb: 'Greenwood to Yarmouth, down the Bay of Fundy coast.' },
+  { id: 'h4', name: 'Halifax to the Island', legs: ['HFX', 'YYG'], blurb: 'Across Nova Scotia and the strait to Charlottetown.' },
+  { id: 'h5', name: 'Cape Breton', legs: ['HFX', 'BAD'], blurb: 'Halifax to Baddeck, on the Bras d\'Or Lake.' },
+  { id: 'h6', name: 'Island to island', legs: ['YYG', 'BAD'], blurb: 'Charlottetown to Baddeck, over open water and Cape Breton\'s hills.' },
+  { id: 'h7', name: 'South Shore home', legs: ['YQI', 'HFX'], blurb: 'Yarmouth back to Halifax along the South Shore.' },
+];
+HOPS.forEach(h => h.hop = true);
+const ALLM = MISSIONS.concat(HOPS), missionOf = id => ALLM.find(m => m.id === id), HOP_BONUS = 100;
+ALLM.forEach(m => { m.km = 0; m.legInfo = []; for (let i = 1; i < m.legs.length; i++) { const a = AIR[m.legs[i - 1]], b = AIR[m.legs[i]], km = dist(a, b) / 1000; m.km += km; m.legInfo.push({ km, brg: Math.atan2(b.x - a.x, b.y - a.y) }); } });
 
 // ---------- Saved progress ----------
 const KEY = 'ept-flight-v1';
 const fresh = () => ({ v: 1, name: '', cls: '', earned: 0, qs: {}, seq: 0, streak: 0, build: { span: 6, chord: 0.8, inc: 2, nose: 0.5, tail: 1, sweep: 0, fus: 'pod', eng: 'putt', tank: 't30', ap: false, paint: 'white' }, done: [], flights: [], saved: [], proven: {}, updated: 0 });
 let G = fresh();
-let screen = 'hangar', selMission = 'm1';
-function loadLocal() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) return s; } catch (e) { } return null; }
+let screen = 'hangar', selMission = 'h1';
+// Class sign-in keeps one local copy per student (shared Chromebooks); other modes use one copy per browser.
+let DEMO = false;
+const localKey = () => NET.classLogin ? (NET.uid ? KEY + ':' + NET.uid : null) : KEY;
+function loadLocal() { const k = localKey(); if (!k) return null; try { const s = JSON.parse(localStorage.getItem(k) || 'null'); if (s && s.v === 1) return s; } catch (e) { } return null; }
 // Budget = start money + everything earned − bills (fuel and repairs). Bills never take it below the start money.
 const budget = () => START + G.earned - (G.spent || 0);
 function charge(amount) { const room = Math.max(0, G.earned - (G.spent || 0)); const c = Math.min(Math.round(amount), room); G.spent = (G.spent || 0) + c; return c; }
@@ -82,8 +100,9 @@ const CFG = globalThis.GAME_CONFIG || {};
 let netReady = false, saveTimer = 0, saving = false, saveAgain = false, peers = [];
 const isTeacher = () => NET.isTeacher;
 function save() {
+  if (DEMO) return; // the demo never saves
   G.updated = Date.now();
-  try { localStorage.setItem(KEY, JSON.stringify(G)); } catch (e) { }
+  const k = localKey(); if (k) try { localStorage.setItem(k, JSON.stringify(G)); } catch (e) { }
   if (netReady && G.name) { clearTimeout(saveTimer); saveTimer = setTimeout(pushSave, 1500); }
 }
 async function pushSave() {
@@ -104,22 +123,47 @@ function summary() {
 }
 async function connect() {
   try { await NET.init(); } catch (e) { console.warn('network unavailable', e && e.message); return; }
-  if (NET.mode === 'supabase') {
-    if (NET.needsSignIn) { showSignIn(NET.error); return; }
-    if (!G.name && NET.profileName) G.name = NET.profileName.slice(0, 40);
-    if (!G.cls && NET.classCode) G.cls = NET.classCode;
+  if (NET.classLogin) {
+    NET.onSignedOut = () => { if (DEMO) return; netReady = false; showSignIn('You were signed out. Please sign in again.'); };
+    if (NET.needsSignIn) { if (!DEMO) showSignIn(NET.error); return; }
+    return afterClassLogin();
   }
   try {
     const remote = await NET.loadState();
     if (remote && (remote.updated || 0) > (G.updated || 0)) { G = Object.assign(fresh(), remote); G.build = sanitizeBuild(G.build); }
     netReady = true;
   } catch (e) { netReady = false; }
-  if (NET.mode === 'supabase' && (!G.name || !G.cls)) showSignIn(); else $('signin').classList.remove('on');
+  if (!G.name && NET.profileName) G.name = String(NET.profileName).slice(0, 20);
+  if (!G.name && !DEMO) showSignIn(); else if (!DEMO || !G.name) $('signin').classList.remove('on');
   renderAll();
   if (G.name) save();
   joinRoom();
 }
+// Signed in with a class code: take the newest of the server copy and this computer's copy.
+async function afterClassLogin() {
+  DEMO = false; document.body.classList.remove('demo'); if ($('demoBar')) $('demoBar').remove();
+  const remote = await NET.loadState(), local = loadLocal();
+  const best = [remote, local].filter(x => x && x.v === 1).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+  G = Object.assign(fresh(), best || {}); G.build = sanitizeBuild(G.build);
+  G.name = NET.profileName; G.cls = NET.classCode;
+  try { localStorage.setItem('bf-lastcode', NET.classCode); } catch (e) { }
+  netReady = true;
+  $('signin').classList.remove('on');
+  if (unBoard) { unBoard(); unBoard = null; } if (unStud) { unStud(); unStud = null; } boardRows = []; studRows = [];
+  renderAll(); save(); joinRoom();
+  TN.refresh();
+  if (isTeacher()) show('class'); else maybeGuide();
+}
+async function signOut() {
+  if (DEMO) return location.reload();
+  clearTimeout(saveTimer);
+  try { if (netReady) await NET.saveState(JSON.parse(JSON.stringify(G)), summary()); } catch (e) { }
+  const k = localKey(); if (k && NET.classLogin) try { localStorage.removeItem(k); } catch (e) { }
+  if (NET.signOut) await NET.signOut();
+  location.reload();
+}
 async function joinRoom() {
+  if (DEMO) return;
   await NET.joinClass(G.cls, list => { peers = list; if (screen === 'class') renderClass(); });
   sendPresence(true);
 }
@@ -135,7 +179,9 @@ function sendPresence(force) {
 }
 
 // ---------- Tabs ----------
+let tabSince = Date.now();
 function show(s) {
+  if (s !== screen) { const secs = Math.round((Date.now() - tabSince) / 1000); if (secs >= 3 && !DEMO) NET.logEvent('tab', { tab: screen, secs }); tabSince = Date.now(); }
   screen = s;
   document.querySelectorAll('section.screen').forEach(e => e.classList.toggle('on', e.id === s));
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.s === s));
@@ -144,15 +190,23 @@ function show(s) {
   if (s === 'missions') renderMissions();
   if (s === 'class') renderClass();
   if (s === 'tunnel') TN.mount($('tnView')); else { TN.unmount(); $('tnFrom').hidden = true; }
-  sendPresence(true);
+  sendPresence(true); if (guideOn) updateGuide();
 }
-document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.s)));
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+  if (DEMO && b.dataset.s === 'class') return toast('The Class tab needs a class sign-in. The demo is just for trying things out.');
+  show(b.dataset.s);
+}));
+// a short message at the top of the screen
+function toast(msg, secs) {
+  let t = $('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), (secs || 4) * 1000);
+}
 function renderTop() {
   applyWeather(); $('cash').textContent = money(budget()); $('who').textContent = G.name ? G.name + (G.cls ? ' · ' + G.cls : '') : ''; }
 
 // ---------- Hangar ----------
 let est = null, estKey = '', estTimer = 0;
-function setBuild(patch) { Object.assign(G.build, patch); save(); renderHangar(); rebuildStagePlane(); sendPresence(true); }
+function setBuild(patch) { Object.assign(G.build, patch); if (guideOn && !G.guideBuilt) { G.guideBuilt = true; setTimeout(updateGuide, 600); } save(); renderHangar(); rebuildStagePlane(); sendPresence(true); }
 function partCard(kind, p, sel, extra, disabled, reason) {
   const afford = true;
   return `<button class="card" data-k="${kind}" data-id="${p.id}" aria-pressed="${sel}" ${disabled ? 'disabled' : ''}><strong>${esc(p.name)}</strong><span class="price">${p.cost ? money(p.cost) : 'Free'}</span><small>${esc(extra)}</small>${reason ? `<small style="color:var(--bad)">${esc(reason)}</small>` : ''}</button>`;
@@ -184,7 +238,7 @@ function renderHangar() {
   const cb = $('costBar'); cb.style.width = clamp(100 * s.cost / budget(), 0, 100) + '%'; cb.classList.toggle('over', over);
   const probs = s.problems.slice(); if (over) probs.unshift('Over budget by ' + money(s.cost - budget()) + '. Earn more in Ground school, or pick cheaper parts.');
   const lp = lastProven();
-  $('problems').innerHTML = probs.length ? probs.map(p => '⚠ ' + esc(p)).join('<br>') + (lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc(MISSIONS.find(m => m.id === lp.m).name)}</button>` : '') : 'Ready to fly. Pick a mission in the Missions tab.';
+  $('problems').innerHTML = probs.length ? probs.map(p => '⚠ ' + esc(p)).join('<br>') + (lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '') : 'Ready to fly. Pick a mission in the Missions tab.';
   $('problems').style.color = probs.length ? 'var(--bad)' : 'var(--ok)';
   const roll = isFinite(s.roll) ? Math.round(s.roll) + ' m' : 'never';
   $('stats').innerHTML = [
@@ -261,7 +315,7 @@ let cmpSel = (() => { try { return localStorage.getItem('ept-cmp') || ''; } catc
 function cmpChoices() {
   const out = [{ id: 'starter', n: 'Starter plane', b: fresh().build }];
   (G.saved || []).forEach((x, i) => out.push({ id: 's:' + x.name, n: x.name, b: x.build }));
-  for (const m of MISSIONS) { const pv = (G.proven || {})[m.id]; if (pv) out.push({ id: 'p:' + m.id, n: 'Flew ' + m.name, b: pv.build }); }
+  for (const m of ALLM) { const pv = (G.proven || {})[m.id]; if (pv) out.push({ id: 'p:' + m.id, n: 'Flew ' + m.name, b: pv.build }); }
   return out;
 }
 const CMP_ROWS = [
@@ -466,7 +520,7 @@ const fmtInc = i => (i > 0 ? '+' : i < 0 ? '−' : '') + Math.abs(i).toFixed(1) 
 // every plane this student has saved or proven, by name
 function myPlanes() {
   const out = (G.saved || []).map(x => ({ n: x.name, b: x.build }));
-  for (const m of MISSIONS) { const pv = (G.proven || {})[m.id]; if (pv) out.push({ n: 'Flew ' + m.name, b: pv.build }); }
+  for (const m of ALLM) { const pv = (G.proven || {})[m.id]; if (pv) out.push({ n: 'Flew ' + m.name, b: pv.build }); }
   return out;
 }
 function myRecords() {
@@ -496,7 +550,7 @@ function renderSaved() {
   const row = (label, sub, b, btns, proven) => `<div class="slot${keyOf(sanitizeBuild(b)) === cur ? ' cur' : ''}${proven ? ' proven' : ''}"><div><b>${esc(label)}</b><small>${esc(buildLabel(b))} · ${money(P.stats(sanitizeBuild(b)).cost)}<br>${esc(sub)}</small></div><div class="slotb">${btns}</div></div>`;
   let h = `<div class="saverow"><input id="saveName" maxlength="24" placeholder="Name this plane, e.g. Long Glider" aria-label="Plane name"><button id="saveBtn" ${canSave ? '' : 'disabled title="Only planes that can fly and that you can afford"'}>Save this plane</button></div><div id="saveMsg" class="dim" style="font-size:14px;min-height:1.2em"></div>`;
   h += saved.length ? saved.map((x, i) => row(x.name, recs(recOf(x.build)), x.build, `<button data-load="${i}">${keyOf(sanitizeBuild(x.build)) === cur ? 'Loaded' : 'Load'}</button><button data-del="${i}" aria-label="Delete ${esc(x.name)}">✕</button>`)).join('') : '<p class="dim" style="margin:4px 0">No saved planes yet. Saved planes count on the class records board.</p>';
-  const pv = MISSIONS.filter(m => (G.proven || {})[m.id]);
+  const pv = ALLM.filter(m => (G.proven || {})[m.id]);
   if (pv.length) h += `<h4 style="margin:12px 0 6px">Proven planes <small class="dim">kept automatically each time you finish a mission</small></h4>` + pv.map(m => { const x = G.proven[m.id]; return row('✓ Flew ' + m.name, recs(recOf(x.build)), x.build, `<button data-revert="${m.id}">${keyOf(sanitizeBuild(x.build)) === cur ? 'Loaded' : 'Revert'}</button>`, true); }).join('');
   $('saved').innerHTML = h;
 }
@@ -508,7 +562,7 @@ function scheduleEstimate() {
     const s = P.stats(G.build); const r = P.rangeEstimate(s);
     const cr = P.cruise(s, r.h, s.empty + s.fuelKg / 2);
     est = { km: r.km, h: r.h, cruise: cr ? cr.v : 0, aoa: cr ? P.aoaFor(s, cr.CL) : undefined, plans: {}, rec: s.problems.length ? null : recOf(G.build) };
-    for (const m of MISSIONS) est.plans[m.id] = P.missionPlan(s, m.legInfo, DAY_H * 0.92);
+    for (const m of ALLM) est.plans[m.id] = P.missionPlan(s, m.legInfo, DAY_H * 0.92);
     estKey = k;
     if (screen === 'hangar') renderHangar(); if (screen === 'missions') renderMissions();
   }, 120);
@@ -553,6 +607,7 @@ $('problems').addEventListener('click', e => { const c = e.target.closest('[data
 $('parts').addEventListener('input', e => {
   if (['span', 'chord', 'inc', 'nose', 'tail', 'sweep'].includes(e.target.id)) {
     const id0 = e.target.id; G.build[id0] = +e.target.value;
+    if (guideOn && !G.guideBuilt) { G.guideBuilt = true; setTimeout(updateGuide, 900); }
     e.target.nextElementSibling.textContent = id0 === 'span' ? G.build.span + ' m' : id0 === 'inc' ? fmtInc(G.build.inc) : id0 === 'nose' ? noseTxt(G.build.nose) : id0 === 'tail' ? Math.round(G.build.tail * 100) + ' %' : id0 === 'sweep' ? G.build.sweep + '°' : G.build.chord.toFixed(1) + ' m';
     clearTimeout(e.target._t); e.target._t = setTimeout(() => { save(); const id = e.target.id; renderHangar(); rebuildStagePlane(); const el = $(id); if (el) el.focus(); }, 160);
     rebuildStagePlane();
@@ -565,8 +620,27 @@ function renderer() {
   if (R3) return R3;
   const r = new T.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   r.setClearColor(0x000000, 0);
-  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  let saved = 0; try { saved = +localStorage.getItem('bf-dpr') || 0; } catch (e) { }
+  r.setPixelRatio(saved || Math.min(window.devicePixelRatio || 1, 1.5));
   R3 = r; return r;
+}
+// Automatic quality for slow computers (many school Chromebooks): if the frame rate stays under about 28 fps,
+// draw fewer pixels. The lower setting is remembered on this computer.
+const PERF = { avg: 1 / 60, slowT: 0, told: false, satTold: false };
+function perfWatch(rdt, busy) {
+  if (!busy || !R3 || rdt <= 0) { PERF.slowT = 0; return; }
+  PERF.avg = PERF.avg * 0.95 + rdt * 0.05;
+  if (PERF.avg > 1 / 28) PERF.slowT += rdt; else PERF.slowT = Math.max(0, PERF.slowT - rdt * 2);
+  if (PERF.slowT < 4) return;
+  PERF.slowT = 0; PERF.avg = 1 / 40;
+  const pr = R3.getPixelRatio();
+  if (pr > 0.76) {
+    const next = Math.max(0.75, +(pr - 0.25).toFixed(2)); R3.setPixelRatio(next);
+    try { localStorage.setItem('bf-dpr', String(next)); } catch (e) { }
+    if (!PERF.told) { PERF.told = true; toast('This computer was running slowly, so the graphics were made a little simpler.', 5); }
+  } else if (F && F.live && F.ces && !PERF.satTold) {
+    PERF.satTold = true; showWarn('amb', 'Running slowly? In Missions, pick the "Chart (faster)" map for smoother flying.', 8);
+  }
 }
 const stage = { scene: null, cam: null, plane: null, rot: 0.6, drag: null };
 function mountStage() {
@@ -592,7 +666,22 @@ function rebuildStagePlane() {
   stage.plane = M.plane(G.build); stage.plane.position.y = -2.8 + stage.plane.userData.lift; stage.scene.add(stage.plane);
 }
 // Wind tunnel (js/tunnel.js): shares the renderer with the hangar and the flight
-const TN = makeTunnel({ THREE: T, Models: M, Phys: P, renderer: () => renderer(), sizeTo: el => sizeTo(el), els: { parts: $('tnParts'), info: $('tnInfo') } });
+const TN = makeTunnel({ THREE: T, Models: M, Phys: P, renderer: () => renderer(), sizeTo: el => sizeTo(el), els: { parts: $('tnParts'), info: $('tnInfo') },
+  ch: {
+    locked: () => DEMO, toast: m => toast(m),
+    done: id => G.tn && G.tn[id],
+    // the first try at each challenge pays: more for a right prediction, something for doing the test at all
+    finish(c, pick, ok, answer, secs) {
+      G.tn = G.tn || {}; const prev = G.tn[c.id], gain = prev ? 0 : (ok ? 150 : 50);
+      G.tn[c.id] = { right: ok || !!(prev && prev.right), n: (prev ? prev.n : 0) + 1, first: prev ? prev.first : ok };
+      G.earned += gain; save(); renderTop();
+      if (!DEMO) NET.logEvent('predict', { id: c.id, q: c.q, pick, right: ok, answer, secs, attempt: G.tn[c.id].n });
+      if (gain) { const bo = $('bonus'); bo.textContent = '+' + money(gain); bo.classList.remove('pop'); void bo.offsetWidth; bo.classList.add('pop'); }
+      return gain;
+    },
+    explain(c, why, ok, pick) { if (!DEMO) NET.logEvent('explain', { id: c.id, q: c.q, pick, right: ok, why: why.slice(0, 400) }); },
+    usage(part, secs) { if (!DEMO) NET.logEvent('tunnel', { part, secs }); },
+  } });
 function sizeTo(el) {
   const r = renderer(), w = el.clientWidth, h = el.clientHeight;
   const c = r.domElement; if (c.width !== Math.floor(w * r.getPixelRatio()) || c.height !== Math.floor(h * r.getPixelRatio())) r.setSize(w, h, false);
@@ -600,7 +689,7 @@ function sizeTo(el) {
 }
 
 // ---------- Ground school ----------
-let curQ = null, qOrder = null, answered = false;
+let curQ = null, qOrder = null, answered = false, qShownAt = 0, demoQs = 0;
 function pickQ() {
   const open = QS.filter(q => !(G.qs[q.id] && G.qs[q.id].ok));
   if (!open.length) return null;
@@ -617,11 +706,13 @@ function renderSchool() {
   if (!curQ || (G.qs[curQ.id] && G.qs[curQ.id].ok && !answered)) { curQ = pickQ(); answered = false; qOrder = null; }
   const box = $('qbox');
   if (schoolSnap && curQ && schoolSnap.id === curQ.id && answered) { box.innerHTML = schoolSnap.html; schoolSnap = null; const nq = $('nextQ'); if (nq) nq.focus(); }
+  else if (DEMO && demoQs >= DEMO_Q_LIMIT) { box.innerHTML = `<div class="qcard"><h2>That's the end of the demo questions</h2><p>In the full game there are ${QS.length} questions, and your teacher sees what you learn. Ask your teacher for your class code to keep going.</p><button class="go" id="demoSign">Sign in</button></div>`; }
   else if (!curQ) { box.innerHTML = `<div class="qcard"><h2>You answered every question. Ace!</h2><p>You have earned ${money(G.earned)}. Head to the Hangar and build something amazing.</p></div>`; }
   else {
     if (!qOrder) qOrder = curQ.a.map((_, i) => i).sort(() => Math.random() - 0.5);
     const rec = G.qs[curQ.id];
     const pay = Math.round(PAY[curQ.tier] * (rec ? 0.5 : 1) * mult());
+    qShownAt = Date.now();
     box.innerHTML = `<div class="qcard"><div class="meta"><span>${esc(curQ.topic)}</span><span>${['', 'Recall', 'Understand', 'Calculate'][curQ.tier]}</span><span class="pay">Pays ${money(pay)}</span>${rec ? '<span>Second chance</span>' : ''}</div>
       <h2>${esc(curQ.q)}</h2><div class="opts">${qOrder.map(i => `<button data-i="${i}">${esc(curQ.a[i])}</button>`).join('')}</div><div id="why"></div></div>`;
   }
@@ -667,21 +758,28 @@ $('qbox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !curQ) return;
   if (b.id === 'nextQ') { curQ = null; answered = false; schoolSnap = null; renderSchool(); return; }
   if (b.id === 'seeTunnel') return openTunnelFor(curQ);
+  if (b.id === 'demoSign') return showSignIn();
   if (answered || b.dataset.i === undefined) return;
-  answered = true;
-  const i = +b.dataset.i, right = i === 0;
+  answered = true; if (DEMO) demoQs++;
+  const i = +b.dataset.i, right = i === 0, ms = qShownAt ? Math.min(600000, Date.now() - qShownAt) : 0;
   const rec = G.qs[curQ.id] || { n: 0, ok: false, first: false };
   const firstTime = rec.n === 0;
   rec.n++; rec.seq = ++G.seq; rec.at = Date.now();
   let gain = 0;
   if (right) { G.streak = Math.min(G.streak + 1, 99); gain = Math.round(PAY[curQ.tier] * (firstTime ? 1 : 0.5) * mult()); rec.ok = true; if (firstTime) rec.first = true; G.earned += gain; }
   else { G.streak = 0; rec.wrong = (rec.wrong || 0) + 1; }
-  G.qs[curQ.id] = rec; save();
-  NET.logAnswer({ id: curQ.id, topic: curQ.topic, tier: curQ.tier, correct: right, attempt: rec.n, earned: gain });
+  G.qs[curQ.id] = rec; save(); if (guideOn) setTimeout(updateGuide, 1500);
+  NET.logAnswer({ id: curQ.id, topic: curQ.topic, tier: curQ.tier, correct: right, attempt: rec.n, earned: gain, chosen: curQ.a[i], ms });
   document.querySelectorAll('.opts button').forEach(x => { x.disabled = true; if (+x.dataset.i === 0) x.classList.add('right'); });
   if (!right) b.classList.add('wrong');
   $('why').innerHTML = `<div class="why"><strong>${right ? 'Correct! +' + money(gain) : 'Not quite.'}</strong> ${esc(curQ.why)}${right ? '' : ' <em>This one will come back later.</em>'}</div><div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="nextQ">Next question</button>${tunnelPart(curQ) ? `<button id="seeTunnel">🌀 See it in the wind tunnel: ${esc(TN.partName(tunnelPart(curQ)))}</button>` : ''}</div>`;
   $('nextQ').focus();
+  // a short pause after a wrong answer, longer after a quick guess, so clicking through for money doesn't pay
+  if (!right) {
+    const nq = $('nextQ'), wait = ms < 2500 ? 6 : 3; let t = wait;
+    nq.disabled = true; nq.textContent = `Read why (${t})`;
+    const h = setInterval(() => { t--; if (!nq.isConnected) return clearInterval(h); if (t <= 0) { clearInterval(h); nq.disabled = false; nq.textContent = 'Next question'; nq.focus(); } else nq.textContent = `Read why (${t})`; }, 1000);
+  }
   if (right) { const bo = $('bonus'); bo.textContent = '+' + money(gain); bo.classList.remove('pop'); void bo.offsetWidth; bo.classList.add('pop'); }
   renderTop();
   $('streak').innerHTML = Array.from({ length: 5 }, (_, k) => `<i class="${k < G.streak ? 'on' : ''}"></i>`).join('');
@@ -702,23 +800,25 @@ function drawGeo(ctx, proj, o) {
 function renderMissions() {
   renderTop();
   const cv = $('chart'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-  // fit the region from Toronto to Cape Breton
-  const lw = -81.5, le = -59, ls = 42.3, ln = 49.5;
+  // fit the region from Toronto to Cape Breton, or just the Maritimes for a short hop
+  const hopSel = (missionOf(selMission) || {}).hop;
+  const [lw, le, ls, ln] = hopSel ? [-67.6, -59.4, 43.2, 47.6] : [-81.5, -59, 42.3, 49.5];
   const sx = W / ((le - lw) * KX), sy = H / ((ln - ls) * KY), k = Math.min(sx, sy);
   const ox = (W - (le - lw) * KX * k) / 2, oy = (H - (ln - ls) * KY * k) / 2;
   const proj = (lo, la) => [ox + (lo - lw) * KX * k, H - oy - (la - ls) * KY * k];
   drawGeo(ctx, proj, { W, H, water: '#7fb8d8', land: '#efe6cc', border: '#8a7f6a', coast: '#5f8fa8', rivers: 3 });
   const pxm = KX * k / KX; // px per metre (x)
-  const m = MISSIONS.find(x => x.id === selMission);
+  const m = missionOf(selMission);
   // range ring from Halifax (for a one-way trip)
   const h = AIR.HFX, [hx, hy] = proj(h.lon, h.lat);
   if (est && estKey === keyOf(G.build)) {
     ctx.beginPath(); ctx.arc(hx, hy, est.km * 1000 * k, 0, 7); ctx.fillStyle = '#ffd23f22'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#e0a800'; ctx.setLineDash([14, 8]); ctx.stroke(); ctx.setLineDash([]);
   }
   // routes
-  MISSIONS.forEach(mm => {
+  ALLM.forEach(mm => {
     ctx.beginPath(); mm.legs.forEach((a, i) => { const [x, y] = proj(AIR[a].lon, AIR[a].lat); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-    ctx.strokeStyle = mm.id === selMission ? '#c2187f' : '#c2187f55'; ctx.lineWidth = mm.id === selMission ? 6 : 3; ctx.stroke();
+    const sel = mm.id === selMission, col = mm.hop ? '#0f7f8f' : '#c2187f';
+    ctx.strokeStyle = sel ? col : col + (mm.hop ? '66' : '55'); ctx.lineWidth = sel ? 6 : mm.hop ? 2.5 : 3; ctx.stroke();
   });
   ctx.font = '700 26px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle';
   Object.values(AIR).forEach(a => { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = '#0b2533'; ctx.textAlign = a.la || 'left'; ctx.fillText(a.name, x + (a.lx || 12), y + (a.ly || -14)); ctx.textAlign = 'left'; });
@@ -734,14 +834,24 @@ function renderMissions() {
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
     <span class="st">${sp ? 'My spot: <b>' + esc(sp.name || 'Home') + '</b> · saved on this computer only' : 'Saved on this computer only, never shared'}</span></div></div>`;
-  $('mlist').innerHTML = wxRow + mapRow + freeCard + spotCard + MISSIONS.map((mm, i) => {
-    const unlocked = i === 0 || G.done.includes(MISSIONS[i - 1].id), done = G.done.includes(mm.id);
+  loadHopBests();
+  const hopCards = `<h3 class="mhead">Short hops <small>20 to 60 minutes · race your classmates' ghosts</small></h3>` + HOPS.map(mm => {
+    const done = G.done.includes(mm.id), r = est && estKey === keyOf(G.build) ? reachOf(mm) : null, s = P.stats(G.build);
+    const lock = DEMO && !DEMO_MISSIONS.has(mm.id), canFly = !lock && !s.problems.length && s.cost <= budget();
+    const mine = (G.hopBest || {})[mm.id], cb = hopBests[mm.id];
+    const times = [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ');
+    return `<div class="mission hop ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)} <small>${esc(AIR[mm.legs[0]].name)} → ${esc(AIR[mm.legs[1]].name)}</small></h3><p>${Math.round(mm.km)} km · ${esc(mm.blurb)}</p>
+      <span class="st ${done ? 'ok' : lock ? 'lock' : ''}">${lock ? 'Sign in to fly this hop' : (done ? '✓ Done' : 'First finish pays ' + money(HOP_BONUS)) + (r && !r.ok ? ' · Your plane: ' + esc(r.text) : '')}${times ? ' · ' + times : ''}</span></div>
+      <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
+  }).join('') + `<h3 class="mhead">Missions <small>the long road to Toronto, one at a time</small></h3>`;
+  $('mlist').innerHTML = wxRow + mapRow + hopCards + MISSIONS.map((mm, i) => {
+    const unlocked = !DEMO && (i === 0 || G.done.includes(MISSIONS[i - 1].id)), done = G.done.includes(mm.id);
     const r = est && estKey === keyOf(G.build) ? reachOf(mm) : null;
     const s = P.stats(G.build), canFly = unlocked && !s.problems.length && s.cost <= budget();
     return `<div class="mission ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)}</h3><p>${Math.round(mm.km).toLocaleString()} km · ${esc(mm.blurb)}</p>
-      <span class="st ${done ? 'ok' : unlocked ? '' : 'lock'}">${done ? '✓ Completed' : unlocked ? (r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…') : 'Locked: finish the mission above first'}${!done && unlocked ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
+      <span class="st ${done ? 'ok' : unlocked ? '' : 'lock'}">${DEMO ? 'Sign in for the long missions' : done ? '✓ Completed' : unlocked ? (r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…') : 'Locked: finish the mission above first'}${!done && unlocked ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
       <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
-  }).join('') + (P.stats(G.build).cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
+  }).join('') + `<h3 class="mhead">Practice <small>no bills</small></h3>` + freeCard + spotCard + (P.stats(G.build).cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
   scheduleEstimate();
 }
 $('mlist').addEventListener('click', e => {
@@ -768,11 +878,78 @@ function recordsPanel() {
   }).join('');
   return `<div class="panel"><h3 style="margin-bottom:4px">Plane records</h3><p class="dim" style="margin:0 0 10px">Your saved planes and the planes that finished missions compete here. Every number is worked out from the design with the game's physics.</p><div class="recs">${cards}</div></div>`;
 }
+function accountPanel() {
+  if (!NET.classLogin || !netReady) return '';
+  return `<div class="panel acct"><div><b>${esc(G.name)}</b> · ${esc(NET.classTitle || 'Class')} · code <b class="code">${esc(G.cls)}</b></div><button id="signOutBtn">Sign out</button></div>`;
+}
+let rosterMsg = '';
+function rosterPanel() {
+  if (!unStud) unStud = NET.watchStudents(rows => { studRows = rows; if (screen === 'class') renderClass(); });
+  const rows = studRows.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const ago = t => { if (!t) return 'never'; const m = (Date.now() - new Date(t).getTime()) / 60000; return m < 2 ? 'just now' : m < 90 ? Math.round(m) + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+  return `<div class="panel roster"><h3>Class list</h3>
+    <p class="dim" style="margin:4px 0 10px">Students sign in with the code <b class="code">${esc(G.cls)}</b>, tap their name, and make up a 4-digit PIN the first time. Use first names or nicknames only; add an initial if two students share a name.</p>
+    <div class="rosterAdd"><textarea id="rosterNames" rows="3" placeholder="One name per line, e.g.&#10;Ava&#10;Liam R"></textarea><button id="rosterAddBtn">Add names</button></div>
+    <p id="rosterMsg" class="dim" role="status">${esc(rosterMsg)}</p>
+    ${rows.length ? `<div class="scroll"><table><thead><tr><th>Name</th><th>PIN</th><th>Last played</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.locked ? '<b style="color:var(--bad)">locked (too many tries)</b>' : r.hasPin ? 'set' : '<span class="dim">not yet</span>'}</td><td>${esc(ago(r.at))}</td>
+        <td class="rosterBtns"><button data-ract="pin" data-id="${esc(r.id)}" data-nm="${esc(r.name)}"${r.hasPin || r.locked ? '' : ' disabled'}>Reset PIN</button><button data-ract="ren" data-id="${esc(r.id)}" data-nm="${esc(r.name)}">Rename</button><button data-ract="del" data-id="${esc(r.id)}" data-nm="${esc(r.name)}">Remove</button></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="dim">No students yet. Add their names above.</p>'}
+    <details style="margin-top:10px"><summary>Change the teacher password</summary><div class="rosterAdd"><input type="password" id="newPw" placeholder="New password (6+ characters)" autocomplete="new-password"><button id="newPwBtn">Change</button></div></details>
+  </div>`;
+}
+async function rosterAct(fn, okMsg) {
+  try { await fn(); rosterMsg = okMsg; } catch (e) { rosterMsg = e.message; }
+  if (unStud) { unStud(); unStud = null; } renderClass();
+}
+$('classBox').addEventListener('click', e => {
+  const t = e.target;
+  if (t.id === 'signOutBtn') return signOut();
+  if (t.id === 'repRefresh') { loadClassReport(true); return renderClass(); }
+  if (t.id === 'rosterAddBtn') { const names = $('rosterNames').value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); if (!names.length) return; return rosterAct(async () => { const n = await NET.addStudents(names); rosterMsg = ''; if (!n) throw new Error('Those names are already on the list.'); }, `Added ${names.length === 1 ? names[0] : names.length + ' names'}.`); }
+  if (t.id === 'newPwBtn') { const pw = $('newPw').value; return rosterAct(() => NET.changePassword(pw), 'Teacher password changed.'); }
+  const b = t.closest('[data-ract]'); if (!b) return;
+  const id = b.dataset.id, nm = b.dataset.nm;
+  if (b.dataset.ract === 'pin' && confirm(`Reset ${nm}'s PIN? They'll make up a new one next time they sign in. Their progress is kept.`)) rosterAct(() => NET.resetPin(id), `${nm} can make up a new PIN now.`);
+  if (b.dataset.ract === 'ren') { const v = prompt(`New name for ${nm} (first name or nickname):`, nm); if (v && v.trim() && v.trim() !== nm) rosterAct(() => NET.renameStudent(id, v.trim()), `Renamed ${nm} to ${v.trim()}.`); }
+  if (b.dataset.ract === 'del' && confirm(`Remove ${nm} from the class? This deletes their progress, answers and flights for good.`)) rosterAct(() => NET.removeStudent(id), `Removed ${nm}.`);
+});
+// ---- Teacher: what the class understands, by concept (from the class server) ----
+let classRep = null, classRepAt = 0, classRepBusy = false, classRepErr = '';
+function loadClassReport(force) {
+  if (classRepBusy || (!force && classRep && Date.now() - classRepAt < 60000)) return;
+  classRepBusy = true;
+  NET.report().then(r => { classRep = r || {}; classRepErr = ''; }).catch(e => { classRepErr = e.message; })
+    .finally(() => { classRepBusy = false; classRepAt = Date.now(); if (screen === 'class') renderClass(); });
+}
+function insightPanel() {
+  loadClassReport();
+  const r = classRep, pct = v => `<span class="pctBar"><i style="width:${Math.max(0, Math.min(100, +v || 0))}%;background:${v >= 75 ? 'var(--ok)' : v >= 50 ? 'var(--sun)' : 'var(--bad)'}"></i></span><b>${esc(v)} %</b>`;
+  const head = `<div class="panel insight"><div class="insHead"><h3>What the class understands</h3><button id="repRefresh">${classRepBusy ? 'Loading…' : 'Refresh'}</button></div>
+    <p class="dim" style="margin:4px 0 10px">First tries only, so a lucky second guess doesn't hide a misconception. Students' explanations come from the wind tunnel's predict-and-test challenges.</p>`;
+  if (!r) return head + `<p class="dim">${classRepErr ? esc(classRepErr) : 'Loading…'}</p></div>`;
+  const qText = id => { const q = QS.find(x => x.id === id); return q ? q.q : id; };
+  const topics = (r.topics || []).map(t => `<tr><td>${esc(t.topic)}</td><td>${pct(t.pct)}</td><td class="num">${esc(t.n)}</td><td class="num">${esc(t.secs ?? '')} s</td></tr>`).join('');
+  const qs = (r.questions || []).filter(q => q.pct < 70).slice(0, 12).map(q => `<tr><td>${esc(qText(q.id))}</td><td>${pct(q.pct)}</td><td>${q.wrong ? `“${esc(q.wrong)}” <span class="dim">(${esc(q.nwrong)})</span>` : ''}</td><td class="num">${esc(q.n)}</td></tr>`).join('');
+  const preds = (r.predictions || []).map(p => `<tr><td>${esc(p.q || p.id)}</td><td>${esc(p.answer || '')}</td><td>${pct(p.pct)}</td><td class="num">${esc(p.n)}</td></tr>`).join('');
+  const expl = (r.explanations || []).slice(0, 25).map(x => `<li><b>${esc(x.name)}</b> <span class="${x.right ? 'ok' : 'bad'}">${x.right ? '✓' : '✗'}</span> <span class="dim">${esc((x.q || '').slice(0, 70))}${(x.q || '').length > 70 ? '…' : ''}${x.pick ? ' · predicted “' + esc(x.pick) + '”' : ''}</span><br>“${esc(x.why)}”</li>`).join('');
+  const fast = (r.fast || []).map(f => `${esc(f.name)} (${esc(f.quick)} of ${esc(f.n)})`).join(', ');
+  const mins = s => Math.round((+s || 0) / 60);
+  const use = (r.usage || []).map(u => `<tr><td>${esc(u.name)}</td><td class="num">${esc(u.answers)}</td><td class="num">${esc(u.predictions)}</td><td class="num">${esc(u.parts)}</td><td class="num">${mins(u.tunnel_secs)}</td><td class="num">${esc(u.flights)}</td><td class="num">${mins(u.total_secs)}</td></tr>`).join('');
+  return head + `<div class="insGrid">
+    <div><h4>By topic</h4>${topics ? `<table><thead><tr><th>Topic</th><th>Right first try</th><th class="num">Answers</th><th class="num">Avg time</th></tr></thead><tbody>${topics}</tbody></table>` : '<p class="dim">No answers yet.</p>'}</div>
+    <div><h4>Predict and test (wind tunnel)</h4>${preds ? `<table><thead><tr><th>Challenge</th><th>Answer</th><th>Predicted right</th><th class="num">Tries</th></tr></thead><tbody>${preds}</tbody></table>` : '<p class="dim">No challenges done yet.</p>'}</div></div>
+    <h4>Trickiest questions and the most common wrong answer</h4>${qs ? `<div class="scroll"><table><thead><tr><th>Question</th><th>Right first try</th><th>Most common wrong answer</th><th class="num">Answers</th></tr></thead><tbody>${qs}</tbody></table></div>` : '<p class="dim">No question below 70 % yet.</p>'}
+    ${fast ? `<p class="fastNote"><b>Answering very fast (under 2.5 s) in the last two weeks:</b> ${fast}. They may be guessing for money.</p>` : ''}
+    <h4>Students' explanations</h4>${expl ? `<ul class="expl">${expl}</ul>` : '<p class="dim">None yet. Students can explain each result after a predict-and-test challenge.</p>'}
+    <h4>Time and use</h4>${use ? `<div class="scroll"><table><thead><tr><th>Student</th><th class="num">Answers</th><th class="num">Predictions</th><th class="num">Tunnel parts</th><th class="num">Tunnel min</th><th class="num">Flights</th><th class="num">Total min</th></tr></thead><tbody>${use}</tbody></table></div>` : ''}
+  </div>`;
+}
 function renderClass() {
   renderTop();
   const box = $('classBox');
   const online = peers.filter(p => p.presence && p.presence.n);
-  let h = `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
+  let h = accountPanel() + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
     ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (MISSIONS.find(m => m.id === p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
   const hasSave = NET.mode !== 'local' && netReady;
   if (hasSave) watchClassBoard();
@@ -801,7 +978,7 @@ function renderClass() {
   };
 }
 function reportText(s) {
-  return `Pilot: ${G.name || '?'} (${G.cls || 'no class'})\nQuestions answered: ${s.seen}/${QS.length}, correct on first try: ${s.first}, overall accuracy: ${s.acc}%\nMoney earned: ${money(G.earned)}\nMissions completed: ${G.done.map(id => MISSIONS.find(m => m.id === id).name).join(', ') || 'none yet'}\nFlights: ${s.flights}, best distance ${Math.round(s.best)} km\nPlane: ${describe(G.build)}\nTopics (first try / seen): ${Object.entries(s.topics).map(([k, v]) => k + ' ' + v.first + '/' + v.seen).join('; ')}`;
+  return `Pilot: ${G.name || '?'} (${G.cls || 'no class'})\nQuestions answered: ${s.seen}/${QS.length}, correct on first try: ${s.first}, overall accuracy: ${s.acc}%\nMoney earned: ${money(G.earned)}\nMissions completed: ${G.done.map(id => (missionOf(id) || { name: id }).name).join(', ') || 'none yet'}\nFlights: ${s.flights}, best distance ${Math.round(s.best)} km\nPlane: ${describe(G.build)}\nTopics (first try / seen): ${Object.entries(s.topics).map(([k, v]) => k + ' ' + v.first + '/' + v.seen).join('; ')}`;
 }
 function describe(b) { const s = P.stats(b); return `${s.F.name} body, ${b.span} m × ${b.chord} m wings (AR ${s.AR.toFixed(1)}, set at ${fmtInc(s.inc)}), ${s.E.name}, ${s.T.L} L tank${b.ap ? ', autopilot' : ''}`; }
 async function copy(text, msgId) { try { await navigator.clipboard.writeText(text); $(msgId).textContent = 'Copied.'; } catch (e) { $(msgId).textContent = 'Copy was blocked; select the text and copy it yourself.'; } }
@@ -1026,8 +1203,9 @@ function startFlight(mid) {
   }
   $('pmRestart').textContent = 'Restart this mission'; setRadarRanges(false);
   if (W3.rings) { W3.rings.forEach(r => W3.scene.remove(r)); W3.rings = []; } if (W3.ringLabel) W3.ringLabel.visible = false;
-  const m = MISSIONS.find(x => x.id === mid), s = P.stats(G.build);
-  if (s.problems.length || s.cost > budget()) return;
+  const m = missionOf(mid), s = P.stats(G.build);
+  if (!m || s.problems.length || s.cost > budget()) return;
+  if (DEMO && !DEMO_MISSIONS.has(m.id)) return toast('The demo has two short hops. Sign in to fly them all.');
   buildWorld(); drawGround(m);
   const a = AIR[m.legs[0]], b = AIR[m.legs[1]];
   const psi = Math.atan2(b.x - a.x, b.y - a.y);
@@ -1046,6 +1224,7 @@ function startFlight(mid) {
   $('warpRow').innerHTML = [1, 2, 5, 20, 60, 120].map((w, i) => `<button data-w="${w}" aria-pressed="${w === 1}" title="Key ${i + 1}">${w}×</button>`).join('');
   renderControls(); sendPresence(true);
   W3.camPos = null;
+  F.path = []; F.pathT = -99; F.evAt = m.hop || m.legs.length === 2 ? 0.3 + Math.random() * 0.3 : -1; setupGhosts(m);
   if (TER.available && !ces && mapPref() !== 'chart') showWarn('amb', TER.failed ? 'Satellite map could not load, so this flight uses the chart map.' : 'Satellite map is still loading, so this flight uses the chart map.', 6);
   showWarn('blu', 'Throttle up with W, then hold ↑ to lift off at ' + Math.round(s.vStall * 1.25 * 3.6) + ' km/h', 6);
 }
@@ -1069,7 +1248,8 @@ function endFlight(res, note) {
   G.flights.push(rec); if (G.flights.length > 60) G.flights.splice(0, G.flights.length - 60);
   let bonus = 0;
   if (success) { G.proven = G.proven || {}; G.proven[F.m.id] = { build: Object.assign({}, G.build), at: Date.now(), h: +(F.t / 3600).toFixed(2) }; }
-  if (success && !G.done.includes(F.m.id)) { G.done.push(F.m.id); bonus = MISSION_BONUS; G.earned += bonus; }
+  if (success && !G.done.includes(F.m.id)) { G.done.push(F.m.id); bonus = F.m.hop ? HOP_BONUS : MISSION_BONUS; G.earned += bonus; }
+  if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
 }
@@ -1097,15 +1277,16 @@ function showDebrief(res, note, bonus, rec) {
   };
   const C = CAUSE[res];
   $('dbBox').innerHTML = `<h2>${success ? 'Mission complete!' : esc(C.title)}</h2>
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${(F.t / 3600).toFixed(1)} hours with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
     <div class="charts" id="dbCharts"></div>
     ${success ? '' : '<p class="dim" style="margin:0;font-size:14px">Your plane is back in the hangar, undamaged.</p>'}
-    <div class="row2"><button class="go" id="dbAgain">${success ? 'Next mission' : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>`;
+    <div class="row2"><button class="go" id="dbAgain">${success ? (F.m.hop ? 'Pick another flight' : 'Next mission') : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>`;
   $('debrief').classList.add('on');
   drawFlightCharts($('dbCharts'), F.log, { tank: s.T.L, end: success ? '' : res });
-  $('dbAgain').onclick = () => { closeFlight(); const i = MISSIONS.findIndex(m => m.id === F.m.id); if (success && i < MISSIONS.length - 1) { selMission = MISSIONS[i + 1].id; show('missions'); } else startFlight(F.m.id); };
+  $('dbAgain').onclick = () => { closeFlight(); const i = MISSIONS.findIndex(m => m.id === F.m.id); if (success && F.m.hop) show('missions'); else if (success && i < MISSIONS.length - 1) { selMission = MISSIONS[i + 1].id; show('missions'); } else startFlight(F.m.id); };
   $('dbHangar').onclick = () => { closeFlight(); show('hangar'); };
   $('dbSchool').onclick = () => { closeFlight(); show('school'); };
   $('dbAgain').focus();
@@ -1137,7 +1318,7 @@ function drawFlightCharts(box, L, o) {
     svg.innerHTML = g;
   });
 }
-function closeFlight() { $('pauseMenu').classList.remove('on'); $('debrief').classList.remove('on'); $('fly').classList.remove('on'); if (F) F.live = false; }
+function closeFlight() { clearGhosts(); if ($('fev')) $('fev').remove(); $('pauseMenu').classList.remove('on'); $('debrief').classList.remove('on'); $('fly').classList.remove('on'); if (F) F.live = false; }
 
 // ---------- My spot: a place each student picks on the map (their house, school...), saved on this computer only ----------
 const getSpot = () => { try { const v = JSON.parse(localStorage.getItem('ept-spot') || 'null'); return v && isFinite(v.lon) && isFinite(v.lat) ? v : null; } catch (e) { return null; } };
@@ -1244,6 +1425,7 @@ const KEYS = {};
 addEventListener('keydown', e => {
   if (!F || !F.live || !$('fly').classList.contains('on') || SM) return;
   const k = e.key;
+  if (F.evOpen) return;
   if (k === 'Escape') { e.preventDefault(); return pauseMenu(!$('pauseMenu').classList.contains('on')); }
   if ($('pauseMenu').classList.contains('on')) return;
   KEYS[k] = true;
@@ -1254,6 +1436,7 @@ addEventListener('keydown', e => {
   if (k === 'g' || k === 'G') toggleGear();
   if (k === 'm' || k === 'M') { e.preventDefault(); return openSpotMap(); }
   if (k === 'p' || k === 'P') F.paused = !F.paused;
+  if (k === 'n' || k === 'N') { SND.setMuted(!SND.muted); sndBtn(); }
   if (k >= '1' && k <= '6') setWarp([1, 2, 5, 20, 60, 120][+k - 1]);
 });
 addEventListener('keyup', e => { KEYS[e.key] = false; });
@@ -1382,6 +1565,7 @@ function stepFlight(rdt) {
     if (wasGround && !st.onGround) { F.gamCmd = 5 * Math.PI / 180; F.airAt = F.airAt || performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
     F.t += dt; F.maxH = Math.max(F.maxH, st.h);
+    if (F.path && F.t - F.pathT >= 3) { F.pathT = F.t; F.path.push([Math.round(F.t), Math.round(st.x), Math.round(st.y), Math.round(st.h), +st.psi.toFixed(2)]); }
     if ((F.logT += dt) > 20 || !F.log.length) { F.logT = 0; F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L }); }
     // checkpoint (round trip)
     const t = target();
@@ -1426,6 +1610,8 @@ function stepFlight(rdt) {
     if (F.free && st.fuel < s.fuelKg * 0.03) { st.fuel = s.fuelKg; showWarn('blu', 'Free fly: your tank was topped up for free.', 3); }
   }
   F.last = out || F.last;
+  // something happens on the way: a choice that tests what students know
+  if (!F.free && F.live && F.evAt > 0 && !F.evDone && !st.onGround && st.h - (F.gnd || 0) > 250 && st.dist / 1000 > F.evAt * F.m.km) { F.evDone = true; openFlightEvent(); }
   // events that drop time speed back to 1x
   const ev = (k, cond, cls, text) => { if (cond && !F.events.has(k)) { F.events.add(k); showWarn(cls, text, 5); if (F.warp > 1) { F.warp = 1; renderControls(); } } };
   ev('fuel10', st.fuel < s.fuelKg * 0.1 && st.fuel > 0, 'amb', 'Fuel below 10 %');
@@ -1458,7 +1644,7 @@ function hud() {
   const fuelL = st.fuel / P.FUEL_KG_PER_L;
   const gs = st.gs || st.v * Math.cos(st.gam), ff = o.ff || 0;
   const rangeLeft = ff > 0 ? st.fuel / ff * gs / 1000 : 0;
-  $('hRow').innerHTML = `<span>${esc(t.name)}: <b>${Math.round(dT)} km</b></span><span>Range left: <b style="color:${rangeLeft < dT ? 'var(--bad)' : 'var(--ok)'}">${ff > 0 ? Math.round(rangeLeft) + ' km' : st.fuel > 0 ? '–' : 'glide ' + Math.round(Math.max(0, st.h - F.gnd) / 1000 * s.LDmax) + ' km'}</b></span><span>${windText(st)}</span><span>🕑 ${String(hh % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')} · sunset 21:00</span>${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
+  $('hRow').innerHTML = `<span>${esc(t.name)}: <b>${Math.round(dT)} km</b></span><span>Range left: <b style="color:${rangeLeft < dT ? 'var(--bad)' : 'var(--ok)'}">${ff > 0 ? Math.round(rangeLeft) + ' km' : st.fuel > 0 ? '–' : 'glide ' + Math.round(Math.max(0, st.h - F.gnd) / 1000 * s.LDmax) + ' km'}</b></span><span>${windText(st)}</span><span>🕑 ${String(hh % 24).padStart(2, '0')}:${String(mm).padStart(2, '0')} · sunset 21:00</span>${ghostHud()}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   if (F.free) {
     const dm = Math.hypot(st.x - t.x, st.y - t.y, st.h - t.h), best = G.course && G.course.t;
     $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>Course time: <b>${F.ringT0 === null ? '–' : fmtT(F.t - F.ringT0)}</b>${best ? ' · best ' + fmtT(best) : ''}</span><span>${windText(st)}</span>${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
@@ -1660,6 +1846,7 @@ function draw3D(rt) {
     M.animate(o.model, rt, f.th || 0.5);
   }
   for (const [id, o] of W3.peerObjs) if (!seen.has(id)) { W3.scene.remove(o.g); W3.peerObjs.delete(id); }
+  drawGhosts(rt, yo);
 }
 function sanitizeBuild(b) {
   b = b || {}; const d = fresh().build;
@@ -1667,12 +1854,137 @@ function sanitizeBuild(b) {
   return { span: clamp(+b.span || d.span, P.WING.spanMin, P.WING.spanMax), chord: clamp(+b.chord || d.chord, P.WING.chordMin, P.WING.chordMax), fus: ok(P.FUSELAGES, b.fus) ? b.fus : d.fus, eng: ok(P.ENGINES, b.eng) ? b.eng : d.eng, tank: ok(P.TANKS, b.tank) ? b.tank : d.tank, ap: !!b.ap, paint: M.PAINTS.some(p => p.id === b.paint) ? b.paint : 'white', inc: clamp(isFinite(+b.inc) && b.inc !== null && b.inc !== '' ? +b.inc : 2, P.WING.incMin, P.WING.incMax), nose: clamp(isFinite(+b.nose) && b.nose !== null && b.nose !== '' ? +b.nose : 0.5, 0, 1), tail: clamp(+b.tail || 1, P.WING.tailMin, P.WING.tailMax), sweep: clamp(+b.sweep || 0, 0, P.WING.sweepMax) };
 }
 
+// ---------- Ghost races on the short hops ----------
+// Each finished hop saves a thinned flight path (time, x, y, height, heading). Next time, the fastest classmate
+// and your own best fly alongside as see-through ghosts, and the HUD shows who is ahead.
+const ghostKey = id => 'bf-ghost:' + (NET.uid || G.name || 'me') + ':' + id;
+let hopBests = {}, hopBestsAt = 0;
+function loadHopBests() {
+  if (DEMO || Date.now() - hopBestsAt < 60000) return; hopBestsAt = Date.now();
+  Promise.all(HOPS.map(h => NET.ghosts(h.id).then(l => [h.id, (l || []).find(g => !g.me) || null]).catch(() => [h.id, null])))
+    .then(r => { hopBests = Object.fromEntries(r); if (screen === 'missions') renderMissions(); });
+}
+function setupGhosts(m) {
+  clearGhosts(); F.ghosts = [];
+  if (!m.hop) return;
+  try { const g = JSON.parse(localStorage.getItem(ghostKey(m.id)) || 'null'); if (g && g.path && g.path.length > 2) F.ghosts.push({ name: 'Your best', secs: g.secs, path: g.path, me: true }); } catch (e) { }
+  const fl = F;
+  if (!DEMO) NET.ghosts(m.id).then(list => {
+    if (F !== fl || !F.live) return;
+    const other = (list || []).find(g => !g.me && g.path && g.path.length > 2);
+    if (other) { F.ghosts.unshift({ name: other.name, secs: other.secs, path: other.path }); showWarn('blu', 'Racing ' + other.name + '\'s ghost (' + fmtT(other.secs) + '). Beat it to the runway!', 5); }
+  }).catch(() => { });
+}
+function ghostAt(g, t) {
+  const p = g.path; if (t <= p[0][0]) return p[0]; if (t >= p[p.length - 1][0]) return p[p.length - 1];
+  let lo = 0, hi = p.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (p[mid][0] <= t) lo = mid; else hi = mid; }
+  const a = p[lo], b = p[hi], f = (t - a[0]) / Math.max(1, b[0] - a[0]);
+  let dp = b[4] - a[4]; if (dp > Math.PI) dp -= 2 * Math.PI; if (dp < -Math.PI) dp += 2 * Math.PI;
+  return [t, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f, a[4] + dp * f];
+}
+function clearGhosts() { if (W3.ghostObjs) for (const o of W3.ghostObjs) W3.scene.remove(o.g); W3.ghostObjs = []; }
+function drawGhosts(rt, yo) {
+  if (!F || !F.ghosts || !F.ghosts.length || !W3.scene) return;
+  if (!W3.ghostObjs || W3.ghostObjs.length !== F.ghosts.length) {
+    clearGhosts();
+    W3.ghostObjs = F.ghosts.map(g => {
+      const model = M.plane(fresh().build); model.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.45; o.material.depthWrite = false; } });
+      const grp = new T.Group(); grp.add(model); const lb = M.label('Ghost: ' + g.name, '#ffffff', g.me ? '#5a6b78cc' : '#6b3596dd'); grp.add(lb); W3.scene.add(grp);
+      return { g: grp, model, lb };
+    });
+  }
+  F.ghosts.forEach((g, i) => {
+    const o = W3.ghostObjs[i], q = ghostAt(g, F.t);
+    o.g.position.set(q[1], q[3] + yo + (o.model.userData.lift || 1.5), -q[2]);
+    o.model.rotation.order = 'YXZ'; o.model.rotation.set(0, -q[4], 0);
+    const d = o.g.position.distanceTo(W3.cam.position), sc = clamp(d / 900, 1, 60);
+    o.model.scale.setScalar(sc); o.lb.position.set(0, 12 * sc + 10, 0);
+    M.animate(o.model, rt, 0.6);
+  });
+}
+// distance ahead (+) or behind (−) the first ghost, measured as distance left to the destination
+function ghostHud() {
+  if (!F || !F.ghosts || !F.ghosts.length || F.free) return '';
+  const g = F.ghosts[0], q = ghostAt(g, F.t), t = AIR[F.m.legs[F.m.legs.length - 1]];
+  const mine = Math.hypot(F.st.x - t.x, F.st.y - t.y), theirs = F.t >= g.path[g.path.length - 1][0] ? 0 : Math.hypot(q[1] - t.x, q[2] - t.y);
+  const d = (theirs - mine) / 1000;
+  return `<span class="ghostHud">👻 ${esc(g.name)}: <b style="color:${d >= 0 ? 'var(--ok)' : 'var(--sun)'}">${Math.abs(d) < 0.2 ? 'level' : Math.abs(d).toFixed(1) + ' km ' + (d > 0 ? 'behind you' : 'ahead')}</b></span>`;
+}
+function hopFinished() {
+  const id = F.m.id, secs = Math.round(F.t);
+  G.hopBest = G.hopBest || {}; const prev = G.hopBest[id], pb = !prev || secs < prev;
+  if (pb) G.hopBest[id] = secs;
+  const path = thinLog(F.path.concat([[secs, Math.round(F.st.x), Math.round(F.st.y), Math.round(F.st.h), +F.st.psi.toFixed(2)]]), 600);
+  if (pb && !DEMO) { try { localStorage.setItem(ghostKey(id), JSON.stringify({ secs, path })); } catch (e) { } if (!DEMO) NET.ghostSave(id, secs, path).catch(() => { }); }
+  const rival = F.ghosts && F.ghosts.find(g => !g.me);
+  F.raceNote = `⏱ <b>${fmtT(secs)}</b>${pb ? (prev ? ' · new personal best (was ' + fmtT(prev) + ')' : ' · your first time on this hop') : ' · your best is ' + fmtT(prev)}`
+    + (rival ? (secs < rival.secs ? ` · you beat ${esc(rival.name)}'s ghost by ${fmtT(rival.secs - secs)}!` : ` · ${esc(rival.name)}'s ghost was ${fmtT(secs - rival.secs)} faster`) : '');
+  hopBestsAt = 0;
+}
+// ---------- Things that happen on the way ----------
+const FLIGHT_EVENTS = [
+  { id: 'carb', piston: true, title: 'The engine is running rough', text: 'The engine RPM is slowly dropping. You are flying through damp, cool air at about 8 °C.',
+    opts: [['Turn on carburettor heat', true, 'Right. Fuel evaporating in the carburettor cools the air so much that ice can form even at 8 °C. Warm air melts it and the engine smooths out.'],
+      ['Push the throttle to full', false, 'More throttle can\'t clear ice blocking the carburettor. The engine kept losing power and burned extra fuel until you found the carb heat.'],
+      ['Climb higher', false, 'Higher air is colder, so the icing got worse before you found the carb heat. It burned extra fuel.']], fuel: 0.07 },
+  { id: 'wind', title: 'Stronger headwind', text: 'The headwind at your height is 30 km/h stronger than forecast. Pilots below you report lighter winds.',
+    opts: [['Descend to where the wind is lighter', true, 'Right. Friction with the ground slows the wind near the surface, so lower down the headwind costs you less time and fuel.'],
+      ['Fly faster to get there sooner', false, 'Drag grows with the square of speed, so flying faster into the wind burned a lot more fuel per kilometre.'],
+      ['Keep going exactly as planned', false, 'The stronger headwind cut your ground speed, so the trip took longer and used more fuel than planned.']], fuel: 0.06 },
+  { id: 'alt', title: 'Red ALT light', text: 'The alternator has stopped charging. The battery now powers everything: radios, lights and instruments.',
+    opts: [['Switch off what you don\'t need', true, 'Right. A battery stores a fixed amount of energy. Less current means it lasts longer, so the radio still works when you call the airport.'],
+      ['Switch everything on to test it', false, 'More current drained the battery faster. The radio died before landing and a technician had to come out to the plane.'],
+      ['Ignore it', false, 'The battery went flat before landing, so you landed without a radio. A technician had to check the plane.']], cost: 60 },
+  { id: 'turb', title: 'Bumpy air ahead', text: 'Tall, dark clouds ahead and the ride is getting rough.',
+    opts: [['Slow down to the rough-air speed', true, 'Right. A gust hits the wing harder when you fly faster. Slowing down keeps the loads on the wings safe.'],
+      ['Speed up to get through quickly', false, 'At high speed each gust slammed the wings much harder, and a mechanic found a bent panel after landing.'],
+      ['Climb into the clouds to get above it', false, 'Inside storm clouds the up- and down-drafts are worst. The plane was thrown around and needed an inspection.']], cost: 70 },
+  { id: 'ice', title: 'Ice on the wings', text: 'You are in a cloud at −4 °C and ice is building up on the front edge of the wings.',
+    opts: [['Leave the cloud: descend to warmer air', true, 'Right. Ice ruins the wing\'s smooth curved shape: less lift, more drag and a higher stall speed. Warmer air melts it.'],
+      ['Raise the nose to hold your height', false, 'An iced wing stalls at a smaller angle. You got close to a stall, and the extra drag burned fuel.'],
+      ['Keep going through the cloud', false, 'More ice built up: the extra weight and drag burned a lot of fuel before you got out.']], fuel: 0.06 },
+];
+function openFlightEvent() {
+  const jet = F.s.E && F.s.E.kind === 'jet', list = FLIGHT_EVENTS.filter(e => !(e.piston && jet));
+  const ev = list[Math.floor(Math.random() * list.length)]; if (!ev) return;
+  F.evOpen = true; F.wasPaused = F.paused; F.paused = true; for (const k in KEYS) KEYS[k] = false;
+  if (F.warp > 1) { F.warp = 1; renderControls(); }
+  const order = ev.opts.map((_, i) => i).sort(() => Math.random() - 0.5);
+  const box = document.createElement('div'); box.id = 'fev'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+  box.innerHTML = `<div class="dialog"><div class="fevTop">⚠ In flight</div><h2>${esc(ev.title)}</h2><p>${esc(ev.text)}</p><p><b>What do you do?</b></p><div class="fevOpts">${order.map(i => `<button data-ev="${i}">${esc(ev.opts[i][0])}</button>`).join('')}</div></div>`;
+  $('fly').appendChild(box); box.querySelector('button').focus();
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-ev]');
+    if (b) {
+      const [label, ok, why] = ev.opts[+b.dataset.ev]; let cost = '';
+      if (ok) { G.earned += 40; cost = ' <span class="pay">+$40 for good airmanship</span>'; }
+      else if (ev.fuel) { const lost = Math.min(F.st.fuel * 0.5, F.s.fuelKg * ev.fuel); F.st.fuel -= lost; cost = ` <span class="bad">−${Math.round(lost / P.FUEL_KG_PER_L)} L of fuel</span>`; }
+      else if (ev.cost) { const c = charge(ev.cost); if (c) cost = ` <span class="bad">−${money(c)} repair bill</span>`; }
+      if (!DEMO) NET.logEvent('flightEvent', { id: ev.id, pick: label, right: ok, mission: F.m.id });
+      save();
+      box.querySelector('.dialog').innerHTML = `<div class="fevTop">⚠ In flight</div><h2>${ok ? '✓ Good call' : '✗ That cost you'}</h2><p>${esc(why)}${cost}</p><button class="go" id="fevGo">Keep flying</button>`;
+      $('fevGo').focus(); return;
+    }
+    if (e.target.id === 'fevGo') { box.remove(); F.evOpen = false; F.paused = F.wasPaused || false; }
+  });
+}
+
 // ---------- Main loop ----------
 let lastT = performance.now();
+const SND = makeSound();
+function sndBtn() { const b = $('sndBtn'); if (b) { b.textContent = SND.muted ? '🔇' : '🔊'; b.setAttribute('aria-pressed', !SND.muted); } }
+$('sndBtn').onclick = () => { SND.setMuted(!SND.muted); sndBtn(); }; sndBtn();
+function flightSound(rdt) {
+  if (!F || !F.live || F.paused || F.evOpen || !$('fly').classList.contains('on') || $('pauseMenu').classList.contains('on')) return SND.update(null);
+  const near = P.A_STALL - 2, a = F.c.aoa;
+  SND.update({ th: F.c.th, v: F.st.v, jet: F.s.E && F.s.E.kind === 'jet', running: F.st.fuel > 0, stall: F.last && F.last.stalled ? 1 : !F.st.onGround && a > near ? 0.5 : 0, dt: rdt });
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const rdt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   const r = R3;
+  flightSound(rdt);
+  perfWatch(rdt, (F && F.live && $('fly').classList.contains('on')) || screen === 'tunnel' || screen === 'hangar');
   if (F && F.live && $('fly').classList.contains('on') && !SM) {
     stepFlight(rdt);
     if (!F.live) return;
@@ -1758,32 +2070,151 @@ $('teachBox').addEventListener('click', async e => {
 // ---------- Sign in, boot ----------
 function renderAll() { watchClassSettings(); renderTop(); if (screen === 'hangar') { renderHangar(); rebuildStagePlane(); } else show(screen); }
 function showSignIn(msg) {
-  const google = NET.mode === 'supabase' && NET.needsSignIn;
-  $('googleBox').hidden = !google; $('nameBox').hidden = google;
+  const cl = !!NET.classLogin;
+  $('sgClass').hidden = !cl; $('signForm').hidden = cl;
+  if (!cl) {
+    $('inName').value = G.name || ''; $('inCls').value = G.cls || '';
+    $('localNote').textContent = NET.mode === 'local' ? 'This copy of the game saves on this computer only, and your teacher can\'t see it.' : '';
+    $('sgPriv').hidden = NET.mode === 'local';
+  }
+  sgStep('who');
   $('signMsg').textContent = msg || '';
-  $('inName').value = G.name || ''; $('inCls').value = G.cls || '';
   $('signin').classList.add('on');
 }
-$('googleBtn').addEventListener('click', () => NET.signIn());
+// ---- class-code sign-in steps ----
+const SG = { code: '', name: '', isNew: false, busy: false };
+function sgStep(id) {
+  for (const el of document.querySelectorAll('#sgClass .sgStep')) el.hidden = true;
+  $('sgWho').hidden = id !== 'who';
+  const map = { student: 'sgStudent', names: 'sgNames', pin: 'sgPin', teach: 'sgTeach', made: 'sgMade' };
+  if (map[id]) $(map[id]).hidden = false;
+  document.querySelector('#sgClass .sgBack').hidden = id === 'who' || id === 'made';
+  $('signMsg').textContent = '';
+  const f = { student: 'sgCode', pin: 'sgPinIn' }[id]; if (f) setTimeout(() => $(f).focus(), 30);
+}
+async function sgBusy(btnScope, fn) {
+  if (SG.busy) return; SG.busy = true;
+  const btns = btnScope.querySelectorAll('button'); btns.forEach(b => b.disabled = true);
+  $('signMsg').textContent = '';
+  try { await fn(); } catch (e) { $('signMsg').textContent = e.message || String(e); }
+  btns.forEach(b => b.disabled = false); SG.busy = false;
+}
+const cleanCode = v => { v = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.startsWith('FLY')) v = v.slice(3); return v ? 'FLY-' + v : ''; };
+document.querySelector('#sgClass .sgBack').addEventListener('click', () => sgStep(!$('sgPin').hidden ? 'names' : !$('sgNames').hidden ? 'student' : 'who'));
+$('sgWho').addEventListener('click', e => {
+  const b = e.target.closest('[data-sg]'); if (!b) return;
+  if (b.dataset.sg === 'student') { try { $('sgCode').value = localStorage.getItem('bf-lastcode') || ''; } catch (er) { } sgStep('student'); }
+  else { sgStep('teach'); $('sgTIn').hidden = true; $('sgTNew').hidden = true; }
+});
+$('sgStudent').addEventListener('submit', e => {
+  e.preventDefault();
+  sgBusy($('sgStudent'), async () => {
+    const code = cleanCode($('sgCode').value); if (!code) throw new Error('Type the class code from your teacher.');
+    const r = await NET.classNames(code); SG.code = code;
+    document.querySelector('#sgNames .sgTitle').textContent = (r.title || 'Class') + ' · ' + code;
+    const g = document.querySelector('#sgNames .sgNameGrid');
+    g.innerHTML = r.names.length ? r.names.map(n => `<button type="button" data-nm="${esc(n.name)}" data-new="${n.new ? 1 : ''}" class="${n.new ? 'new' : ''}">${esc(n.name)}</button>`).join('')
+      : '<p class="dim">Your teacher hasn\'t added any names yet.</p>';
+    sgStep('names');
+  });
+});
+document.querySelector('#sgNames .sgNameGrid').addEventListener('click', e => {
+  const b = e.target.closest('[data-nm]'); if (!b) return;
+  SG.name = b.dataset.nm; SG.isNew = !!b.dataset.new;
+  document.querySelector('#sgPin .sgHi').innerHTML = `Hi <b>${esc(SG.name)}</b>!` + (SG.isNew ? ' This is your first time: make up a 4-digit PIN and remember it.' : '');
+  $('sgPinLbl').textContent = SG.isNew ? 'Make up a 4-digit PIN' : 'Your 4-digit PIN';
+  $('sgPin2Row').hidden = !SG.isNew; $('sgPinIn').value = ''; $('sgPin2').value = '';
+  sgStep('pin');
+});
+$('sgPin').addEventListener('submit', e => {
+  e.preventDefault();
+  sgBusy($('sgPin'), async () => {
+    const pin = $('sgPinIn').value.trim();
+    if (!/^\d{4}$/.test(pin)) throw new Error('Your PIN is 4 digits.');
+    if (SG.isNew && pin !== $('sgPin2').value.trim()) throw new Error('The two PINs don\'t match.');
+    await NET.studentLogin(SG.code, SG.name, pin, $('sgRemember').checked);
+    await afterClassLogin();
+  });
+});
+$('sgTeach').addEventListener('click', e => {
+  const b = e.target.closest('[data-tg]'); if (!b) return;
+  $('sgTIn').hidden = b.dataset.tg !== 'in'; $('sgTNew').hidden = b.dataset.tg !== 'new';
+  if (b.dataset.tg === 'in') try { $('sgTCode').value = localStorage.getItem('bf-lastcode') || ''; } catch (er) { }
+});
+$('sgTIn').addEventListener('submit', e => {
+  e.preventDefault();
+  sgBusy($('sgTIn'), async () => { await NET.teacherLogin(cleanCode($('sgTCode').value), $('sgTPw').value, $('sgTRem').checked); await afterClassLogin(); });
+});
+$('sgTNew').addEventListener('submit', e => {
+  e.preventDefault();
+  sgBusy($('sgTNew'), async () => {
+    const pw = $('sgTPw1').value;
+    if (pw.length < 6) throw new Error('Use at least 6 characters for the teacher password.');
+    if (pw !== $('sgTPw2').value) throw new Error('The two passwords don\'t match.');
+    const r = await NET.createClass($('sgTTitle').value.trim(), pw);
+    document.querySelector('#sgMade .sgCodeBig').textContent = r.code; sgStep('made');
+  });
+});
+$('sgMadeGo').addEventListener('click', () => afterClassLogin());
 $('signForm').addEventListener('submit', e => {
   e.preventDefault();
-  if (NET.mode === 'supabase' && NET.needsSignIn) return;
   const n = $('inName').value.trim(); if (!n) return;
-  G.name = n.slice(0, 40); G.cls = $('inCls').value.trim().toUpperCase().slice(0, 20);
-  if (NET.setProfile) NET.setProfile(G.name, G.cls);
-  save(); $('signin').classList.remove('on'); renderTop(); joinRoom();
+  if (DEMO) { DEMO = false; document.body.classList.remove('demo'); if ($('demoBar')) $('demoBar').remove(); G = Object.assign(fresh(), loadLocal() || {}); G.build = sanitizeBuild(G.build); }
+  G.name = n.slice(0, 20); G.cls = $('inCls').value.trim().toUpperCase().slice(0, 20);
+  save(); $('signin').classList.remove('on'); renderAll(); joinRoom(); maybeGuide();
+});
+// ---- the demo: no sign-in, nothing saved, some parts locked ----
+const DEMO_MISSIONS = new Set(['h1', 'h2']);
+function startDemo() {
+  DEMO = true; netReady = false;
+  G = fresh(); G.name = 'Demo pilot'; G.earned = 1900; G.build = sanitizeBuild(G.build);
+  document.body.classList.add('demo');
+  $('signin').classList.remove('on');
+  if (!$('demoBar')) { const d = document.createElement('div'); d.id = 'demoBar'; d.innerHTML = '<span>DEMO: nothing is saved. Some missions and the Class tab are locked.</span><button type="button" id="demoOut">Sign in</button>'; document.body.appendChild(d); $('demoOut').onclick = () => { if (F) closeFlight(); showSignIn(); }; }
+  document.querySelector('#tabs [data-s="class"]').classList.add('locked');
+  TN.refresh(); renderAll(); show('school'); maybeGuide(true);
+}
+$('demoBtn').addEventListener('click', startDemo);
+const DEMO_Q_LIMIT = 8;
+// ---- first-run guide: three steps, shown in a small card that never blocks the game ----
+const GUIDE = [
+  { tab: 'school', title: 'Earn money in Ground school', text: 'Answer 3 questions. Each right answer pays for plane parts.', done: () => Object.keys(G.qs).length >= 3 },
+  { tab: 'hangar', title: 'Build your plane in the Hangar', text: 'Drag the wingspan slider and watch the numbers change: stall speed, range, take-off run.', done: () => !!G.guideBuilt },
+  { tab: 'missions', title: 'Fly your first hop', text: 'In Missions, pick the Valley hop (Halifax to Greenwood) and press Fly. W is throttle, hold ↑ to take off.', done: () => G.flights.length > 0 || !!(F && F.live) },
+];
+let guideOn = false;
+function maybeGuide(demo) {
+  if (isTeacher() || G.guide === 'done') return;
+  if (!demo && (G.flights.length > 0 || Object.keys(G.qs).length > 6)) { G.guide = 'done'; return; } // not a new player
+  guideOn = true; updateGuide();
+}
+function updateGuide() {
+  let box = $('guide');
+  if (!guideOn || G.guide === 'done') { if (box) box.remove(); document.querySelectorAll('#tabs .pulse').forEach(b => b.classList.remove('pulse')); return; }
+  const i = GUIDE.findIndex(g => !g.done());
+  if (i < 0) { G.guide = 'done'; guideOn = false; save(); updateGuide(); return toast('Guide done! You know the basics. Try the wind tunnel\'s predict-and-test challenges next.', 6); }
+  const g = GUIDE[i];
+  if (!box) { box = document.createElement('div'); box.id = 'guide'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+  box.innerHTML = `<div class="gStep">Step ${i + 1} of ${GUIDE.length}</div><b>${esc(g.title)}</b><p>${esc(g.text)}</p><div class="gBtns">${screen !== g.tab ? `<button class="go" data-gtab="${g.tab}">Take me there</button>` : ''}<button class="linkBtn" data-gskip>Skip the guide</button></div>`;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('pulse', b.dataset.s === g.tab && screen !== g.tab));
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('#guide [data-gtab]'); if (t) return show(t.dataset.gtab);
+  if (e.target.closest('#guide [data-gskip]')) { G.guide = 'done'; guideOn = false; save(); updateGuide(); }
 });
 function start(data) {
   const hot = data && data.G && data.G.v === 1 ? data.G : null;
   G = Object.assign(fresh(), hot || loadLocal() || {});
   G.build = sanitizeBuild(G.build);
   if (data && data.screen) screen = data.screen;
-  if (!G.name && NET.mode !== 'supabase') showSignIn();
+  if (NET.classLogin) { if (!hot) showSignIn(); } else if (!G.name) showSignIn();
   show(screen === 'fly' ? 'hangar' : screen);
   requestAnimationFrame(frame);
   connect();
   loadTerrain();
 }
+// for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get G() { return G; }, endFlight, startFlight };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }

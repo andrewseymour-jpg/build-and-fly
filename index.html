@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Build and fly: Halifax to Toronto</title>
 <meta name="claude:search" content="A classroom flight game: students answer Energy, Power and Transportation questions to earn money, build a low-poly plane from wings, bodies, engines and fuel tanks, then fly it over a real map of eastern Canada from Halifax toward Toronto and back. Physics of lift, drag, thrust and weight decide whether the plane makes it. Classmates fly on the same map and appear on a flight radar.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="lib/fonts/fonts.css">
 <style>
 :root{color-scheme:dark;--sea:#0d4f6e;--deep:#083247;--panel:#0b3d57;--line:#1d6688;--ink:#f3f7f9;--dim:#a9c4d2;--coral:#ff5a36;--sun:#ffd23f;--ok:#5fe08a;--bad:#ff6b6b;--chart:#efe6cc}
 *{box-sizing:border-box;min-width:0}
@@ -118,6 +117,19 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #fly.on{display:block}
 #fly canvas{display:block;width:100%;height:100%}
 #fly>canvas{position:absolute;inset:0;z-index:1}
+body:has(#fly.on) #demoBar{display:none}
+#guide{position:fixed;right:16px;bottom:16px;z-index:40;width:min(340px,calc(100vw - 32px));background:#1d5b7c;border:2px solid var(--sun);border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px #0008;display:grid;gap:4px}
+#guide p{margin:0;font-size:15px;line-height:1.35}#guide .gStep{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--sun);font-weight:800}
+#guide .gBtns{display:flex;gap:12px;align-items:center;margin-top:6px}#guide .gBtns .go{min-height:36px;padding:4px 14px}
+body:has(#fly.on) #guide{display:none}
+#tabs button.pulse{animation:tabPulse 1.4s ease-in-out infinite}@keyframes tabPulse{50%{box-shadow:0 0 0 4px var(--sun)}}
+#fev{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:#03141eb3}
+#fev .dialog{display:grid;gap:10px;width:min(520px,92vw)}#fev h2,#fev p{margin:0}#fev .fevTop{color:var(--sun);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+.fevOpts{display:grid;gap:8px}.fevOpts button{min-height:48px;text-align:left;font-size:17px}#fev .pay{color:var(--sun);font-weight:800}#fev .bad{color:var(--bad);font-weight:800}
+.mhead{margin:14px 0 2px;font-size:20px}.mhead small{font-size:14px;font-weight:400;color:var(--dim);margin-left:6px}
+.mission.hop{border-left:5px solid #0f7f8f}.mission.hop h3 small{font-weight:400;font-size:14px;color:var(--dim)}
+.raceNote{margin:0;background:#3b2a5a;border-radius:10px;padding:8px 12px}
+.ghostHud b{white-space:nowrap}
 #pauseMenu{position:absolute;inset:0;z-index:5;display:none;place-items:center;background:#03141ecc}
 #pauseMenu.on{display:grid}
 #pauseMenu .dialog{display:grid;gap:10px;width:min(440px,92vw)}
@@ -185,6 +197,22 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #tnParts button{display:flex;align-items:center;gap:8px;text-align:left;min-height:38px;padding:4px 10px;background:#0b3d57;font-size:15px}
 #tnParts button[aria-pressed=true]{background:var(--sun);color:#111}
 #tnParts .ic{width:20px;text-align:center;font-size:16px}
+.tnTabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:4px}
+#tnParts .tnTabs button{justify-content:center;min-height:34px;font-size:14px;font-weight:700;background:#123447;border:2px solid transparent;padding:2px 6px}
+#tnParts .tnTabs button[aria-selected=true]{background:#1d5b7c;border-color:var(--sun)}
+#tnParts .tnTabs button:last-child{grid-column:1/-1;background:#5a2a6e}#tnParts .tnTabs button:last-child[aria-selected=true]{background:#7b3596}
+#tnParts button.locked{opacity:.55}#tnParts button.locked::after{content:'🔒';margin-left:auto;font-size:12px}
+.tnChHead{margin:4px 0;font-size:13px;color:#cfe3ee}
+.tnCh{display:grid;gap:8px}.tnChTop{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#e6b3ff}
+.tnChQ{font-size:17px;font-weight:600}
+.tnPick{display:grid;gap:6px}#tnInfo .tnPick button{text-align:left;min-height:40px;background:#16506f;border:2px solid #ffffff2e}
+#tnInfo .tnPick button:hover{background:#155274}#tnInfo .tnPick button[aria-checked=true]{border-color:var(--sun);background:#1d5b7c}.tnPick button[aria-checked=true]::before{content:'● ';color:var(--sun)}
+#tnRun:disabled{opacity:.5}
+.chMode #tnState{min-height:0;flex:0 0 auto;gap:4px}.chMode #tnState span,.chMode #tnState .big{font-size:16px;padding:4px 8px;border-width:2px}
+.tnRunning{font-weight:700;color:var(--sun)}
+.tnRes{padding:8px 10px;border-radius:10px}.tnRes.good{background:#1f5a36}.tnRes.bad{background:#5a3520}.tnRes .pay{font-weight:800;color:var(--sun)}
+.tnMeasure{background:#0b2533;border-radius:8px;padding:6px 10px}
+.tnWhy{display:grid;gap:4px;font-size:14px}.tnWhy textarea{font:inherit;font-size:14px;border-radius:8px;padding:6px;background:#0b2533;color:inherit;border:1px solid #ffffff33;resize:vertical}
 #tnParts .tnReset{margin-top:10px;background:#123447;justify-content:center}
 #tnView{position:relative;border-radius:14px;overflow:hidden;background:#0e2230;min-height:0;touch-action:none}
 #tnView canvas{width:100%;height:100%;display:block;cursor:grab}
@@ -199,6 +227,32 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #tnState .up{border-color:#5fe08a;color:#9ff0b8}#tnState .down{border-color:#ffa24a;color:#ffc58f}#tnState .ok{border-color:#7fd0ff;color:#cfeeff}
 #tnState .bad{border-color:#ff4a3a;color:#fff;background:#b3261e}#tnState .turn{border-color:#ff3fa4;color:#ffc2e2}
 #tnState.flash span{animation:tnFlash .5s ease-out}@keyframes tnFlash{from{transform:scale(1.06)}to{transform:none}}
+.signDlg{max-width:560px;display:grid;gap:14px}.signLead{margin:0}
+.sgPick{display:flex;gap:10px;flex-wrap:wrap}.sgBig{flex:1;min-height:64px;font-size:20px}.sgMid{flex:1}
+.sgStep{display:grid;gap:12px}.sgStep label,#signForm label{display:grid;gap:4px}
+#sgCode,#sgTCode{font-size:24px;letter-spacing:.12em;text-transform:uppercase;font-family:'Barlow Condensed',sans-serif}
+.sgNameGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;max-height:42vh;overflow:auto;padding:2px}
+.sgNameGrid button{min-height:48px;font-size:17px}.sgNameGrid button.new::after{content:' ✦';color:var(--sun)}
+.sgTitle{margin:0;font-weight:700;font-size:18px}.sgHi{margin:0;font-size:18px}
+#sgPinIn,#sgPin2{font-size:30px;letter-spacing:.5em;text-align:center;max-width:220px}
+.sgRem{display:flex!important;grid-template-columns:none;align-items:center;gap:8px;font-size:15px}
+.sgCodeBig{font-family:'Barlow Condensed',sans-serif;font-size:56px;font-weight:800;letter-spacing:.08em;margin:0;color:var(--sun);text-align:center}
+.linkBtn{background:none;border:0;color:inherit;text-decoration:underline;justify-self:start;padding:0;min-height:0;cursor:pointer}
+.sgDemo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #ffffff22;padding-top:12px}.sgDemo span{font-size:14px}
+.sgPriv{margin:0;font-size:13px}
+#demoBar{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:50;background:#ffd23f;color:#0b2533;font-weight:700;border-radius:20px;padding:6px 14px;font-size:14px;box-shadow:0 2px 10px #0006;display:flex;gap:10px;align-items:center}
+#demoBar button{min-height:0;padding:3px 10px;font-size:13px}
+#tabs button.locked{opacity:.45}
+.acct{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.code{font-family:'Barlow Condensed',sans-serif;letter-spacing:.06em;font-size:1.15em;color:var(--sun)}
+.rosterAdd{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.rosterAdd textarea{flex:1;min-width:220px;font:inherit;border-radius:10px;padding:8px}.rosterAdd input{flex:1;min-width:200px}
+.insHead{display:flex;justify-content:space-between;align-items:center;gap:10px}.insHead button{min-height:34px;padding:4px 14px}
+.insight h4{margin:14px 0 6px}.insGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.insight table{width:100%;font-size:14px}.pctBar{display:inline-block;width:70px;height:8px;border-radius:4px;background:#ffffff22;margin-right:6px;vertical-align:middle;overflow:hidden}.pctBar i{display:block;height:100%}
+.fastNote{background:#5a3520;border-radius:10px;padding:8px 12px;margin:12px 0 0}
+.expl{list-style:none;padding:0;margin:0;display:grid;gap:6px;max-height:320px;overflow:auto}.expl li{background:var(--deep);border-radius:8px;padding:6px 10px;font-size:14px}.expl .ok{color:var(--ok)}.expl .bad{color:var(--bad)}
+.rosterBtns{display:flex;gap:6px;flex-wrap:wrap}.rosterBtns button{min-height:32px;padding:3px 10px;font-size:14px}
+#toast{position:fixed;left:50%;top:70px;transform:translate(-50%,-20px);opacity:0;transition:.25s;z-index:60;background:#0b2533;border:2px solid var(--sun);border-radius:12px;padding:10px 16px;max-width:min(90vw,560px);pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
 .tnRake{font-size:14px;background:#0b2533;border-radius:8px;padding:8px 10px;margin:8px 0}
 .tnLegend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
 #tnInfo{margin:0;overflow:hidden;display:flex;flex-direction:column;gap:10px;min-height:0}
@@ -256,6 +310,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #warn .red{background:#d6402bdd}#warn .amb{background:#e08a00dd}#warn .blu{background:#0b3d57dd;font-size:22px}
 #keys{left:12px;top:50%;transform:translateY(-50%);font-family:Barlow;font-size:13px;max-width:220px}
 #keys kbd{background:#ffffff25;border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700}
+@media (max-height:720px){#keys{top:180px;transform:none;font-size:12px;line-height:1.3;padding:8px 10px}}
 #touch{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);display:none;gap:6px;grid-template-columns:repeat(3,56px)}
 #touch button{min-height:56px;background:#0b3d57aa;font-size:22px;padding:0}
 @media (pointer:coarse){#touch{display:grid}#keys{display:none}}
@@ -349,7 +404,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   </div>
   <div class="hud glass" id="details"></div>
   <div class="hud glass" id="forces"></div>
-  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu<br>Drag the view to look around · scroll to zoom</div>
+  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu · <kbd>N</kbd> sound<br>Drag the view to look around · scroll to zoom</div>
   <div class="hud" id="warn"></div>
   <div id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pmHead"><div class="dialog">
     <h2 id="pmHead" style="margin:0">Paused</h2><p class="dim" id="pmTitle" style="margin:0"></p>
@@ -371,7 +426,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   <div class="hud" id="ctrl">
     <div class="row" id="warpRow"></div>
     <div class="row"><button id="apBtn" aria-pressed="false">Autopilot</button><button id="apDn">− 500 m</button><button id="apUp">+ 500 m</button></div>
-    <div class="row"><button id="thDn">Throttle −</button><button id="thUp">Throttle +</button><button id="gearBtn" aria-pressed="true">Gear</button><button id="camBtn">Camera</button><button id="mapBtn" title="M">Map</button><button id="menuBtn" title="Esc">Menu</button></div>
+    <div class="row"><button id="thDn">Throttle −</button><button id="thUp">Throttle +</button><button id="gearBtn" aria-pressed="true">Gear</button><button id="camBtn">Camera</button><button id="mapBtn" title="M">Map</button><button id="sndBtn" title="Sound on or off (N)" aria-pressed="true">🔊</button><button id="menuBtn" title="Esc">Menu</button></div>
     <div class="row keep"><button id="landBtn" hidden>Land now</button></div>
   </div>
 </div>
@@ -383,31 +438,57 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   <p class="dim smNote">Your spot is saved on this computer only: it is never sent to your teacher or classmates. Classmates can see your plane on their radar while you fly, so pick a landmark nearby if you'd rather not show your street.</p>
 </div></div>
 
-<div class="overlay" id="signin"><form class="dialog" id="signForm">
+<div class="overlay" id="signin"><div class="dialog signDlg">
   <h2>Welcome to flight school</h2>
-  <p style="margin:0">Answer questions to earn money, spend it on parts, and build a plane that can fly from Halifax to Toronto and back. Run out of fuel or stall too low and you crash, but you keep your parts.</p>
-  <div id="googleBox" hidden><button type="button" class="go" id="googleBtn" style="width:100%">Sign in with Google</button><p class="dim" style="margin:8px 0 0;font-size:14px">Use your school Google account. Your account is created the first time you sign in.</p></div>
-  <div id="nameBox" style="display:grid;gap:14px">
-  <label>Your name (first name and last initial)<input type="text" id="inName" maxlength="40" autocomplete="off"></label>
+  <p class="signLead">Answer questions to earn money, build a plane, test it in the wind tunnel, and fly it around the Maritimes and on to Toronto.</p>
+  <!-- class-code sign-in (Supabase) -->
+  <div id="sgClass" hidden>
+    <div class="sgPick" id="sgWho"><button type="button" class="sgBig go" data-sg="student">🎓 I'm a student</button><button type="button" class="sgBig" data-sg="teacher">🧑‍🏫 I'm the teacher</button></div>
+    <form id="sgStudent" class="sgStep" hidden>
+      <label>Class code from your teacher<input id="sgCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FLY-XXXXX" maxlength="12"></label>
+      <button class="go" type="submit">Next</button>
+    </form>
+    <div id="sgNames" class="sgStep" hidden><p class="sgTitle"></p><p class="dim" style="margin:0">Tap your name.</p><div class="sgNameGrid"></div></div>
+    <form id="sgPin" class="sgStep" hidden>
+      <p class="sgHi"></p>
+      <label><span id="sgPinLbl">Your 4-digit PIN</span><input id="sgPinIn" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></label>
+      <label id="sgPin2Row" hidden>Type it again<input id="sgPin2" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      <label class="sgRem"><input type="checkbox" id="sgRemember" checked> Keep me signed in on this computer</label>
+      <button class="go" type="submit">Sign in</button>
+    </form>
+    <div id="sgTeach" class="sgStep" hidden>
+      <div class="sgPick"><button type="button" class="sgMid go" data-tg="in">Sign in to my class</button><button type="button" class="sgMid" data-tg="new">Make a new class</button></div>
+      <form id="sgTIn" hidden><label>Class code<input id="sgTCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"></label><label>Teacher password<input id="sgTPw" type="password" autocomplete="current-password"></label><label class="sgRem"><input type="checkbox" id="sgTRem" checked> Keep me signed in on this computer</label><button class="go" type="submit">Sign in</button></form>
+      <form id="sgTNew" hidden><label>Class name (for you; students see it too)<input id="sgTTitle" maxlength="60" placeholder="EPT 11, Block B"></label><label>Teacher password (6 or more characters)<input id="sgTPw1" type="password" autocomplete="new-password"></label><label>Type it again<input id="sgTPw2" type="password" autocomplete="new-password"></label><button class="go" type="submit">Make my class</button></form>
+    </div>
+    <div id="sgMade" class="sgStep" hidden><p>Your class code is</p><p class="sgCodeBig"></p><p>Write it on the board: students type it to sign in. Next, add their first names in the <b>Class</b> tab.</p><button class="go" type="button" id="sgMadeGo">Go to my class</button></div>
+    <button type="button" class="sgBack linkBtn" hidden>← Back</button>
+  </div>
+  <!-- name + class (claude.ai artifact, or this computer only) -->
+  <form id="signForm" hidden style="display:grid;gap:14px">
+  <label>Your name (first name or nickname)<input type="text" id="inName" maxlength="20" autocomplete="off"></label>
   <label>Class code from your teacher<input type="text" id="inCls" maxlength="20" autocomplete="off" placeholder="for example EPT11-B"></label>
   <button class="go" type="submit">Start</button>
-  </div>
-  <p id="signMsg" style="margin:0;color:var(--bad)"></p>
-  <p class="dim" style="margin:0;font-size:14px">Your teacher can see your answers and flights to assess your learning.</p>
-</form></div>
+  <p class="dim" id="localNote" style="margin:0;font-size:14px"></p>
+  </form>
+  <p id="signMsg" role="alert" style="margin:0;color:var(--bad)"></p>
+  <div class="sgDemo"><button type="button" id="demoBtn">✈ Try the demo</button><span class="dim">No sign-in, nothing saved. A taste of each part of the game.</span></div>
+  <p class="dim sgPriv" id="sgPriv">Your teacher sees your answers, flights and wind tunnel work to assess your learning. Only your first name is stored: no email.</p>
+</div></div>
 
 <div class="overlay" id="debrief"><div class="dialog" id="dbBox"></div></div>
 <div id="bonus"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20k"></script>
-<script src="js/net.js?v=2026-12-20k"></script>
-<script src="js/terrain.js?v=2026-12-20k"></script>
-<script src="js/geo.js?v=2026-12-20k"></script>
-<script src="js/physics.js?v=2026-12-20k"></script>
-<script src="js/questions.js?v=2026-12-20k"></script>
-<script src="js/models.js?v=2026-12-20k"></script>
-<script src="js/tunnel.js?v=2026-12-20k"></script>
-<script src="js/main.js?v=2026-12-20k"></script>
+<script src="lib/three.min.js"></script>
+<script src="js/config.js?v=2026-12-20m"></script>
+<script src="js/net.js?v=2026-12-20m"></script>
+<script src="js/terrain.js?v=2026-12-20m"></script>
+<script src="js/geo.js?v=2026-12-20m"></script>
+<script src="js/physics.js?v=2026-12-20m"></script>
+<script src="js/questions.js?v=2026-12-20m"></script>
+<script src="js/models.js?v=2026-12-20m"></script>
+<script src="js/sound.js?v=2026-12-20m"></script>
+<script src="js/tunnel.js?v=2026-12-20m"></script>
+<script src="js/main.js?v=2026-12-20m"></script>
 </body>
 </html>
