@@ -167,6 +167,17 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 .maprow button{min-height:36px;padding:4px 14px;border-radius:8px;border:2px solid transparent;background:#0b3d57;color:#fff;font:600 15px Barlow,sans-serif;cursor:pointer}
 .maprow button[aria-pressed="true"]{border-color:var(--sun);color:var(--sun)}
 .maprow small{flex-basis:100%;color:#cfe3ee}
+#spotMap{position:fixed;inset:0;z-index:80;background:#03141ee6;display:grid;place-items:center}
+#spotMap[hidden]{display:none}
+.smBox{width:min(1100px,96vw);height:min(760px,94vh);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;background:var(--panel);border-radius:14px;padding:12px}
+.smTop,.smBot{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.smTop h3{margin:0}.smTop .go{margin-left:auto}
+#smHost{position:relative;min-height:0;border-radius:10px;overflow:hidden;background:#7fb8d8}
+#smHost canvas.chartmap{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+.smZoom{position:absolute;right:10px;bottom:10px;display:grid;gap:6px}.smZoom button{width:42px;height:42px;font-size:22px;padding:0}
+.smBot input{width:160px}.smBot #smInfo{flex:1;color:#cfe3ee}
+.smNote{margin:0;font-size:13px}
+.spotcard .st b{color:#ff8fca}
 .maprow .maperr{color:#ffb4a8;font-family:monospace;font-size:12px;word-break:break-word}
 .hud{position:absolute;color:#fff;font-family:"Barlow Condensed",sans-serif;text-shadow:0 1px 2px #000a}
 .glass{background:#06283acc;border-radius:14px;padding:10px 12px;backdrop-filter:blur(3px)}
@@ -179,10 +190,21 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #radar{width:188px;height:188px;display:block;border-radius:50%;background:#062433}
 #radarBox .row{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-top:4px}
 #radarBox button{min-height:32px;padding:2px 10px;font-family:Barlow;font-size:13px}
-#inst{left:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,minmax(84px,auto));gap:6px 14px}
-#inst div{display:grid}
-#inst b{font-size:30px;line-height:1}
-#inst span{font-size:14px;color:#cfe3ec;font-family:Barlow}
+#inst{left:12px;bottom:12px;display:grid;grid-template-columns:96px 150px 96px;gap:10px;align-items:center;padding:10px 12px}
+#inst .pfS{display:grid;gap:1px;align-content:center}
+#inst b{font-size:32px;line-height:1;font-variant-numeric:tabular-nums}
+#inst .lab{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9fc4d6;font-family:Barlow}
+#inst .u,#inst .vs{font-size:14px;color:#cfe3ec;font-family:Barlow}#inst .vs{font-size:18px;font-weight:700;color:#fff}
+#inst .pfA{display:grid;justify-items:center;gap:2px}#inst .pfA svg{width:150px;height:150px;display:block}
+#inst .hdg{font-size:17px;font-weight:800;letter-spacing:.04em}#inst .sub{font-size:13px;font-family:Barlow;color:#cfe3ec;text-align:center;min-height:16px}
+#inst .gauge{width:84px}
+#details{left:12px;bottom:238px;display:grid;grid-template-columns:repeat(3,auto);gap:4px 16px;font-family:Barlow;font-size:14px;padding:8px 12px}
+#details b{font-family:"Barlow Condensed",sans-serif;font-size:22px;display:block;line-height:1}
+#details span{color:#cfe3ec;font-size:12px}
+#fly.hide-info #hTop,#fly.hide-radar #radarBox,#fly.hide-details #details,#fly.hide-forces #forces,#fly.hide-ctrl #ctrl .row:not(.keep){display:none}
+#keys{transition:opacity 1.2s}#keys.fade{opacity:0;pointer-events:none}#keys.off{display:none}
+.pmShow{display:grid;gap:6px;text-align:left;background:#0b3d57;border-radius:10px;padding:10px 12px;font-size:15px}
+.pmShow label{display:flex;align-items:center;gap:8px}.pmShow input{width:20px;height:20px}.pmShow select{margin-left:auto}
 .gauge{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-top:3px}
 .gauge i{display:block;height:100%;background:var(--ok)}
 #forces{left:50%;bottom:12px;transform:translateX(-50%);width:min(300px,36vw)}
@@ -266,15 +288,39 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   <div id="cesium" hidden></div><div id="cesCredit" hidden></div>
   <div class="hud glass" id="hTop"><div class="title" id="hTitle"></div><div id="prog"><i></i></div><div class="row" id="hRow"></div></div>
   <div class="hud glass" id="radarBox"><canvas id="radar" width="376" height="376"></canvas><div class="row"><span id="rRange">200 km</span><button id="rZoom">Zoom</button></div><div id="rPeers" style="font-family:Barlow;font-size:13px"></div></div>
-  <div class="hud glass" id="inst"></div>
+  <div class="hud glass" id="inst">
+    <div class="pfS"><span class="lab">Airspeed</span><b id="iSpd">0</b><span class="u">km/h</span>
+      <span class="lab" style="margin-top:6px">Thrust</span><div class="gauge"><i id="iThBar"></i></div><span class="u" id="iTh">0 %</span></div>
+    <div class="pfA"><div class="hdg" id="iHdg">HDG 000°</div>
+      <svg viewBox="-60 -60 120 120" role="img" aria-label="Artificial horizon"><defs><clipPath id="adiClip"><circle r="56"/></clipPath></defs>
+        <g clip-path="url(#adiClip)"><g id="adiG"><rect x="-200" y="-400" width="400" height="400" fill="#3f8fd6"/><rect x="-200" y="0" width="400" height="400" fill="#8a5a2b"/>
+          <line x1="-200" x2="200" y1="0" y2="0" stroke="#fff" stroke-width="1.6"/><g id="adiLad" stroke="#fff" stroke-width="1" fill="#fff" font-size="7" font-family="Barlow"></g></g></g>
+        <circle r="56" fill="none" stroke="#0b2533" stroke-width="3"/>
+        <g id="adiBank"><path d="M0 -55 L-4 -47 L4 -47 Z" fill="#ffd23f"/></g>
+        <g stroke="#fff" stroke-width="1.5"><line x1="0" y1="-56" x2="0" y2="-50"/><line x1="-28" y1="-48.5" x2="-25" y2="-43.3"/><line x1="28" y1="-48.5" x2="25" y2="-43.3"/><line x1="-48.5" y1="-28" x2="-43.3" y2="-25"/><line x1="48.5" y1="-28" x2="43.3" y2="-25"/></g>
+        <g stroke="#ffd23f" stroke-width="3.5" stroke-linecap="round" fill="none"><path d="M-34 0 H-14 L-8 6"/><path d="M34 0 H14 L8 6"/></g><circle r="2.5" fill="#ffd23f"/>
+      </svg><div class="sub" id="iSub"></div></div>
+    <div class="pfS"><span class="lab">Altitude</span><b id="iAlt">0</b><span class="u" id="iAltU">m</span>
+      <span class="lab" style="margin-top:6px">Climb</span><span class="vs" id="iVs">0.0 m/s</span>
+      <span class="lab" style="margin-top:6px">Fuel</span><div class="gauge"><i id="iFuelBar"></i></div><span class="u" id="iFuel">0 L</span></div>
+  </div>
+  <div class="hud glass" id="details"></div>
   <div class="hud glass" id="forces"></div>
-  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>Esc</kbd> menu</div>
+  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu</div>
   <div class="hud" id="warn"></div>
   <div id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pmHead"><div class="dialog">
     <h2 id="pmHead" style="margin:0">Paused</h2><p class="dim" id="pmTitle" style="margin:0"></p>
     <button class="go" id="pmResume">Resume flight</button>
     <button id="pmRestart">Restart this mission</button>
     <button id="pmHangar">Quit to the hangar</button>
+    <div class="pmShow"><b>Show on screen</b>
+      <label><input type="checkbox" data-hud="info"> Mission info (top left)</label>
+      <label><input type="checkbox" data-hud="radar"> Radar</label>
+      <label><input type="checkbox" data-hud="details"> Flight details (angle of attack, fuel economy)</label>
+      <label><input type="checkbox" data-hud="forces"> Forces diagram (lift, weight, thrust, drag)</label>
+      <label><input type="checkbox" data-hud="ctrl"> On-screen buttons (bottom right)</label>
+      <label>Keyboard guide <select data-hud="keys"><option value="auto">Until shortly after take-off</option><option value="on">Always</option><option value="off">Off</option></select></label>
+    </div>
     <div class="pmKeys"><b>Controls</b><span><kbd>W</kbd>/<kbd>S</kbd> throttle</span><span><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend</span><span><kbd>←</kbd>/<kbd>→</kbd> bank to turn</span><span><kbd>G</kbd> landing gear</span><span><kbd>A</kbd> autopilot</span><span><kbd>1</kbd>–<kbd>6</kbd> time speed</span><span><kbd>C</kbd> camera</span><span><kbd>L</kbd> land</span><span><kbd>P</kbd> quick pause</span><span><kbd>Esc</kbd> this menu</span></div>
     <p class="dim" style="margin:0;font-size:14px">Quitting or restarting still pays for the fuel you burned, but nothing else.</p>
   </div></div>
@@ -282,10 +328,17 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   <div class="hud" id="ctrl">
     <div class="row" id="warpRow"></div>
     <div class="row"><button id="apBtn" aria-pressed="false">Autopilot</button><button id="apDn">− 500 m</button><button id="apUp">+ 500 m</button></div>
-    <div class="row"><button id="thDn">Throttle −</button><button id="thUp">Throttle +</button><button id="gearBtn" aria-pressed="true">Gear</button><button id="camBtn">Camera</button><button id="menuBtn" title="Esc">Menu</button></div>
-    <div class="row"><button id="landBtn" hidden>Land now</button></div>
+    <div class="row"><button id="thDn">Throttle −</button><button id="thUp">Throttle +</button><button id="gearBtn" aria-pressed="true">Gear</button><button id="camBtn">Camera</button><button id="mapBtn" title="M">Map</button><button id="menuBtn" title="Esc">Menu</button></div>
+    <div class="row keep"><button id="landBtn" hidden>Land now</button></div>
   </div>
 </div>
+
+<div id="spotMap" role="dialog" aria-modal="true" aria-labelledby="smHead" hidden><div class="smBox">
+  <div class="smTop"><h3 id="smHead">My spot</h3><span id="smHelp" class="dim"></span><button class="go" id="smDone">Done</button></div>
+  <div id="smHost"></div>
+  <div class="smBot"><label>Name <input type="text" id="smName" maxlength="24" placeholder="Home" autocomplete="off"></label><span id="smInfo"></span><button id="smClear">Remove my spot</button></div>
+  <p class="dim smNote">Your spot is saved on this computer only: it is never sent to your teacher or classmates. Classmates can see your plane on their radar while you fly, so pick a landmark nearby if you'd rather not show your street.</p>
+</div></div>
 
 <div class="overlay" id="signin"><form class="dialog" id="signForm">
   <h2>Welcome to flight school</h2>
@@ -304,13 +357,13 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 <div id="bonus"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20b"></script>
-<script src="js/net.js?v=2026-12-20b"></script>
-<script src="js/terrain.js?v=2026-12-20b"></script>
-<script src="js/geo.js?v=2026-12-20b"></script>
-<script src="js/physics.js?v=2026-12-20b"></script>
-<script src="js/questions.js?v=2026-12-20b"></script>
-<script src="js/models.js?v=2026-12-20b"></script>
-<script src="js/main.js?v=2026-12-20b"></script>
+<script src="js/config.js?v=2026-12-20c"></script>
+<script src="js/net.js?v=2026-12-20c"></script>
+<script src="js/terrain.js?v=2026-12-20c"></script>
+<script src="js/geo.js?v=2026-12-20c"></script>
+<script src="js/physics.js?v=2026-12-20c"></script>
+<script src="js/questions.js?v=2026-12-20c"></script>
+<script src="js/models.js?v=2026-12-20c"></script>
+<script src="js/main.js?v=2026-12-20c"></script>
 </body>
 </html>

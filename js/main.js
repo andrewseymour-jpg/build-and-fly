@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '$' + Math.round(n).toLocaleString('en-CA');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const START = 600, MISSION_BONUS = 150, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04 };
+const START = 600, MISSION_BONUS = 150, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04, belly: 0.08, ditch: 0.08, flip: 0.12 };
 
 // ---------- Geography (equirectangular metres around the middle of the route) ----------
 const LON0 = -71.25, LAT0 = 45.5, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
@@ -13,6 +13,7 @@ const toXY = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 const fromXY = (x, y) => [x / KX + LON0, y / KY + LAT0];
 const AIR = {
   HFX: { elev: 145, name: 'Halifax', code: 'CYHZ', lon: -63.51, lat: 44.88, rw: 0.40 },
+  YZX: { elev: 28, name: 'Greenwood', code: 'CYZX', lon: -64.917, lat: 44.984, rw: 1.10, lx: -12, ly: -14, la: 'right' },
   YQM: { elev: 71, name: 'Moncton', code: 'CYQM', lon: -64.68, lat: 46.11, rw: 1.0, lx: 12, ly: -16 },
   YFC: { elev: 21, name: 'Fredericton', code: 'CYFC', lon: -66.54, lat: 45.87, rw: 1.6, lx: -12, ly: 20, la: 'right' },
   YQB: { elev: 74, name: 'Québec City', code: 'CYQB', lon: -71.39, lat: 46.79, rw: 0.5 },
@@ -33,6 +34,28 @@ function loadTerrain() {
 for (const k in AIR) { const [x, y] = toXY(AIR[k].lon, AIR[k].lat); AIR[k].x = x; AIR[k].y = y; AIR[k].id = k; }
 const TOWNS = [['Saint John', -66.06, 45.27, 1], ['Charlottetown', -63.13, 46.24, 1], ['Montréal', -73.57, 45.50, 3], ['Sherbrooke', -71.89, 45.40, 1], ['Kingston', -76.48, 44.23, 1], ['Trois-Rivières', -72.55, 46.35, 1], ['Bangor', -68.77, 44.80, 1], ['Rimouski', -68.52, 48.45, 1], ['Peterborough', -78.32, 44.30, 1], ['Sydney', -60.19, 46.14, 1], ['Halifax', -63.57, 44.65, 2], ['Moncton', -64.78, 46.09, 1], ['Fredericton', -66.64, 45.96, 1], ['Québec City', -71.21, 46.81, 2], ['Ottawa', -75.70, 45.42, 2], ['Toronto', -79.38, 43.65, 3]];
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// ---------- What is under the plane: runway, grass at an airport, open land, or water ----------
+const inRing = (r, lo, la) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > la) !== (yj > la) && lo < (xj - xi) * (la - yi) / (yj - yi) + xi) c = !c; } return c; };
+const boxed = rings => rings.map(r => { let w = 180, e = -180, so = 90, n = -90; for (const [lo, la] of r) { w = Math.min(w, lo); e = Math.max(e, lo); so = Math.min(so, la); n = Math.max(n, la); } return { r, w, e, s: so, n }; });
+let LAND_B = null, LAKE_B = null;
+function onWater(x, y) {
+  if (!LAND_B) { LAND_B = boxed(GEO.land); LAKE_B = boxed(GEO.lakes); }
+  const [lo, la] = fromXY(x, y), hit = b => lo >= b.w && lo <= b.e && la >= b.s && la <= b.n && inRing(b.r, lo, la);
+  let land = false; for (const b of LAND_B) if (hit(b)) land = !land; // even-odd, like the chart
+  return !land || LAKE_B.some(hit);
+}
+// kind: 'runway' (on the strip), 'grass' (at an airport, off the strip), 'land' (a field anywhere else) or 'water'
+function surfaceAt(x, y) {
+  let best = null, bd = 1e12;
+  for (const a of Object.values(AIR)) { const d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; best = a; } }
+  if (bd < 3000) {
+    // satellite map: the real runways don't line up with our model, so anywhere on the airfield counts as the runway
+    if (F && F.ces) return { kind: bd < 1800 ? 'runway' : 'grass', air: best };
+    const dx = x - best.x, dy = y - best.y, along = dx * Math.sin(best.rw) + dy * Math.cos(best.rw), across = dx * Math.cos(best.rw) - dy * Math.sin(best.rw);
+    return { kind: Math.abs(along) < 1450 && Math.abs(across) < 45 ? 'runway' : 'grass', air: best };
+  }
+  return { kind: onWater(x, y) ? 'water' : 'land', air: null };
+}
 const MISSIONS = [
   { id: 'm1', name: 'Hop to Moncton', legs: ['HFX', 'YQM'], blurb: 'Your first cross-country flight, over the Cobequid Hills.' },
   { id: 'm2', name: 'Fredericton run', legs: ['HFX', 'YFC'], blurb: 'Across the Bay of Fundy to the New Brunswick capital.' },
@@ -670,7 +693,11 @@ function renderMissions() {
     <div class="chips freeAirs">${Object.values(AIR).map(a => { const n = here(a.id); return `<button class="go" data-free="${a.id}" ${canFree ? '' : 'disabled'}>${esc(a.name)}${n ? ` <small>· ${n} flying</small>` : ''}</button>`; }).join('')}</div>
     <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}${canFree ? '' : ' · ' + esc(sF.problems[0])}</span></div></div>`;
   const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">The arrow shows where the wind blows to. ${wxEffect()}</small></span></div>`;
-  $('mlist').innerHTML = wxRow + mapRow + freeCard + MISSIONS.map((mm, i) => {
+  const sp = getSpot(), spA = sp ? nearestAir(spotXY(sp).x, spotXY(sp).y) : null;
+  const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
+    <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
+    <span class="st">${sp ? 'My spot: <b>' + esc(sp.name || 'Home') + '</b> · saved on this computer only' : 'Saved on this computer only, never shared'}</span></div></div>`;
+  $('mlist').innerHTML = wxRow + mapRow + freeCard + spotCard + MISSIONS.map((mm, i) => {
     const unlocked = i === 0 || G.done.includes(MISSIONS[i - 1].id), done = G.done.includes(mm.id);
     const r = est && estKey === keyOf(G.build) ? reachOf(mm) : null;
     const s = P.stats(G.build), canFly = unlocked && !s.problems.length && s.cost <= budget();
@@ -685,7 +712,8 @@ $('mlist').addEventListener('click', e => {
   const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); return renderMissions(); }
   const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return startFlight(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
-  const c = e.target.closest('.mission'); if (c) { selMission = c.dataset.m; renderMissions(); }
+  if (e.target.closest('[data-spot]')) return openSpotMap();
+  const c = e.target.closest('.mission[data-m]'); if (c) { selMission = c.dataset.m; renderMissions(); }
 });
 
 // ---------- Class: leaderboard for everyone, results table for the teacher ----------
@@ -746,7 +774,7 @@ let F = null; // current flight
 const W3 = { scene: null, cam: null, ground: null, sky: null, plane: null, beacons: [], labels: [], flat: [], airports: [], peerObjs: new Map(), built: false, camMode: 0, hemi: null, sun: null };
 const CAUSE = {
   fuel: { short: 'Out of fuel', title: 'Out of fuel' }, stall: { short: 'Stall', title: 'Stalled into the ground' }, crash: { short: 'Hit ground', title: 'Hit the ground too hard' },
-  hypoxia: { short: 'Hypoxia', title: 'Pilot blacked out (no oxygen)' }, dark: { short: 'Sunset', title: 'Ran out of daylight' }, field: { short: 'Field landing', title: 'Safe landing in a field, but not at the airport' }, quit: { short: 'Quit', title: 'Flight cancelled' }, wrong: { short: 'Wrong airport', title: 'Landed at the wrong airport' },
+  hypoxia: { short: 'Hypoxia', title: 'Pilot blacked out (no oxygen)' }, dark: { short: 'Sunset', title: 'Ran out of daylight' }, field: { short: 'Field landing', title: 'Safe landing in a field, but not at the airport' }, belly: { short: 'Belly landing', title: 'Landed with the wheels still up' }, ditch: { short: 'Ditched', title: 'Ditched in the water (wheels up)' }, flip: { short: 'Flipped in water', title: 'Landed in the water and flipped over' }, quit: { short: 'Quit', title: 'Flight cancelled' }, wrong: { short: 'Wrong airport', title: 'Landed at the wrong airport' },
 };
 function buildWorld() {
   if (W3.built) return;
@@ -948,7 +976,7 @@ function startFlight(mid) {
     W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
     (W3.rings || []).forEach(r => W3.scene.remove(r)); W3.rings = F.course.map(p => { const r = M.ring(RING_R); r.position.set(p.x, p.h, -p.y); r.rotation.y = -p.dir; W3.scene.add(r); return r; });
     if (!W3.ringLabel) { W3.ringLabel = M.label('Ring 1', '#1b1b1b', '#ffd23fe6'); W3.scene.add(W3.ringLabel); } W3.ringLabel.visible = true;
-    W3.flat.forEach(o => o.visible = !ces);
+    W3.flat.forEach(o => o.visible = !ces); placeSpot();
     W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900);
     $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
     $('cesium').hidden = $('cesCredit').hidden = !ces;
@@ -973,7 +1001,7 @@ function startFlight(mid) {
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
   m.legs.slice(1).forEach((id, i) => { const bc = M.beacon(i === m.legs.length - 2 ? 0xff5a36 : 0xffd23f); bc.position.set(AIR[id].x, ces ? AIR[id].elev : 0, -AIR[id].y); W3.scene.add(bc); W3.beacons.push(bc); });
-  W3.flat.forEach(o => o.visible = !ces);
+  W3.flat.forEach(o => o.visible = !ces); placeSpot();
   W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900);
   $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium'));
   $('cesium').hidden = $('cesCredit').hidden = !ces;
@@ -996,7 +1024,8 @@ function endFlight(res, note) {
   const st = F.st, s = F.s, success = res === 'success';
   const usedL = (s.fuelKg - st.fuel) / P.FUEL_KG_PER_L;
   const fuelBill = charge(usedL * fuelPrice(G.build));
-  const repair = REPAIR[res] ? charge(Math.max(25, s.cost * REPAIR[res])) : 0;
+  const rate = REPAIR[res] || (success && F.touch && F.touch.gearUp ? REPAIR.belly : 0); // reached the airport, but on the plane's belly
+  const repair = rate ? charge(Math.max(25, s.cost * rate)) : 0;
   F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L });
   const rec = { m: F.m.id, res, km: Math.round(st.dist / 1000), h: +(F.t / 3600).toFixed(2), fuel: Math.round(st.fuel / P.FUEL_KG_PER_L), used: Math.round(usedL), fuelBill, repair, b: describe(G.build), build: Object.assign({}, G.build), at: Date.now(), tr: thinLog(F.log, 30).map(p => [Math.round(p.d), Math.round(p.h), Math.round(p.v), Math.round(p.f)]) };
   NET.logFlight(rec);
@@ -1006,6 +1035,12 @@ function endFlight(res, note) {
   if (success && !G.done.includes(F.m.id)) { G.done.push(F.m.id); bonus = MISSION_BONUS; G.earned += bonus; }
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
+}
+function touchText(t) {
+  if (!t) return 'The autopilot landed for you.';
+  if (t.gearUp) return 'But the wheels were still up: a belly landing on the ' + (t.kind === 'runway' ? 'runway' : 'grass') + ', so the belly and propeller need repairs. Lower the gear (G) next time.';
+  const q = t.sink < 1.5 ? 'A smooth landing' : t.sink < 3 ? 'A firm landing' : 'A hard landing';
+  return q + ' (' + t.sink.toFixed(1) + ' m/s sink)' + (t.kind === 'grass' ? ' on the grass beside the runway: it worked, but grass is bumpy and the brakes grip less.' : ' on the runway.');
 }
 function showDebrief(res, note, bonus, rec) {
   const st = F.st, s = F.s, success = res === 'success';
@@ -1017,12 +1052,15 @@ function showDebrief(res, note, bonus, rec) {
     crash: F.hill ? `Real terrain rises well above sea level: the Cobequid Hills, the Appalachians in Maine and Québec. Your altitude is measured from sea level, so keep an eye on "m above ground". The autopilot keeps you at least 300 m above the hills.` : `You hit the ground descending too fast. A gentle landing needs a slow sink rate and speed close to stall speed.`,
     hypoxia: `Above ${s.F.ceil} m the air has too little oxygen for an unpressurized cabin. Stay lower, or buy a body with oxygen or pressurization.`,
     dark: `You flew for ${(F.t / 3600).toFixed(1)} h and the sun set. Average speed needed: ${Math.round(F.m.km / DAY_H)} km/h. A faster cruise or a more powerful engine would help, but watch the fuel.`,
+    belly: `The wheels were still up, so the plane slid on its belly: you walked away, but the propeller and belly need repairs. Lower the gear (G) before landing.`,
+    ditch: `Good ditching: with the wheels up the plane skimmed along the water, slowed down and floated, and a boat towed it in. Landing on water with the wheels down makes them dig in and flip the plane, so raising the gear was right.`,
+    flip: `With the wheels down they dug into the water and flipped the plane onto its back. If you must land on water, raise the gear (G), slow down close to stall speed and touch down gently, into the wind.`,
     field: `You glided down safely. That is good airmanship, but the mission needed you at the airport.`,
     wrong: `Wrong airport. Follow the magenta route and the orange beacon.`, quit: `Your parts are safe in the hangar.`,
   };
   const C = CAUSE[res];
   $('dbBox').innerHTML = `<h2>${success ? 'Mission complete!' : esc(C.title)}</h2>
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${(F.t / 3600).toFixed(1)} hours with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare.${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${(F.t / 3600).toFixed(1)} hours with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
     <div class="charts" id="dbCharts"></div>
@@ -1064,10 +1102,110 @@ function drawFlightCharts(box, L, o) {
 }
 function closeFlight() { $('pauseMenu').classList.remove('on'); $('debrief').classList.remove('on'); $('fly').classList.remove('on'); if (F) F.live = false; }
 
+// ---------- My spot: a place each student picks on the map (their house, school...), saved on this computer only ----------
+const getSpot = () => { try { const v = JSON.parse(localStorage.getItem('ept-spot') || 'null'); return v && isFinite(v.lon) && isFinite(v.lat) ? v : null; } catch (e) { return null; } };
+const putSpot = v => { try { v ? localStorage.setItem('ept-spot', JSON.stringify(v)) : localStorage.removeItem('ept-spot'); } catch (e) { } };
+const spotXY = sp => { const [x, y] = toXY(sp.lon, sp.lat); return { x, y }; };
+let SM = null;
+function spotInfo() {
+  const sp = getSpot();
+  if (!sp) { $('smInfo').textContent = 'No spot yet: click the map to drop your pin.'; return; }
+  const p = spotXY(sp), a = nearestAir(p.x, p.y);
+  $('smInfo').textContent = (sp.name || 'My spot') + ' saved. Nearest airport: ' + a.name + ', ' + Math.round(dist(p, a) / 1000) + ' km away. In flight it shows as a pink beacon and on your radar.';
+}
+function openSpotMap() {
+  if (SM) return;
+  const flying = F && F.live && $('fly').classList.contains('on'), was = flying ? F.paused : false;
+  if (flying) { F.paused = true; for (const k in KEYS) KEYS[k] = false; }
+  const sp = getSpot(), host = $('smHost'); host.innerHTML = '';
+  $('smName').value = sp ? sp.name || '' : '';
+  $('spotMap').hidden = false;
+  const plane = flying ? (([lon, lat]) => ({ lon, lat }))(fromXY(F.st.x, F.st.y)) : null;
+  const pick = (lon, lat) => {
+    if (lon < BB.w + 0.5 || lon > BB.e - 0.5 || lat < BB.s + 0.3 || lat > BB.n - 0.3) { $('smInfo').textContent = 'That is outside the area you can fly in (eastern Canada, Toronto to Cape Breton).'; return; }
+    const name = $('smName').value.trim() || 'Home';
+    putSpot({ lon: +lon.toFixed(5), lat: +lat.toFixed(5), name }); SM.setSpot(lon, lat, name); spotInfo();
+  };
+  const opts = { spot: sp, plane, airports: Object.values(AIR).map(a => ({ lon: a.lon, lat: a.lat, name: a.name })), onPick: pick };
+  let m = null; try { m = TER.ready ? TER.openMap(host, opts) : null; } catch (e) { console.warn('Satellite map view failed', e); host.innerHTML = ''; m = null; }
+  SM = m || chartMap(host, opts); SM.was = was; SM.flying = flying;
+  $('smHelp').textContent = m ? 'Type a town in the search box or zoom in (scroll or pinch), then click to drop your pin.' : 'Scroll or use + and − to zoom, drag to move, then click to drop your pin.' + (TER.available && !TER.failed && mapPref() !== 'chart' ? ' The satellite map (streets and houses) appears here once it has loaded.' : '');
+  spotInfo(); $('smDone').focus();
+}
+function closeSpotMap() {
+  if (!SM) return;
+  try { SM.close(); } catch (e) { }
+  $('smHost').innerHTML = ''; $('spotMap').hidden = true;
+  if (SM.flying && F && F.live) F.paused = SM.was;
+  SM = null; placeSpot();
+  if (screen === 'missions') renderMissions();
+}
+$('smDone').onclick = closeSpotMap;
+$('smClear').onclick = () => { putSpot(null); if (SM) SM.setSpot(null); $('smName').value = ''; spotInfo(); };
+$('smName').oninput = () => { const sp = getSpot(); if (!sp) return; sp.name = $('smName').value.trim() || 'Home'; putSpot(sp); if (SM) SM.setSpot(sp.lon, sp.lat, sp.name); spotInfo(); };
+addEventListener('keydown', e => { if (SM && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeSpotMap(); } }, true);
+$('mapBtn').onclick = openSpotMap;
+// The map without satellite: our chart, with pan and zoom
+function chartMap(host, o) {
+  const cv = document.createElement('canvas'); cv.className = 'chartmap'; host.appendChild(cv);
+  const zb = document.createElement('div'); zb.className = 'smZoom'; zb.innerHTML = '<button data-z="1.8" aria-label="Zoom in">+</button><button data-z="0.55" aria-label="Zoom out">−</button>'; host.appendChild(zb);
+  let spot = o.spot ? Object.assign({}, o.spot) : null;
+  const f = o.spot || o.plane || { lon: -63.9, lat: 45.1 };
+  let [cx, cy] = toXY(f.lon, f.lat), k = o.spot ? 0.012 : 0.0016; // pixels per metre
+  const KMIN = 0.0004, KMAX = 0.05;
+  const draw = () => {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = host.clientWidth, H = host.clientHeight; if (!W || !H) return;
+    cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const proj = (lo, la) => { const [x, y] = toXY(lo, la); return [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k]; };
+    drawGeo(ctx, proj, { W, H, water: '#7fb8d8', land: '#efe6cc', border: '#8a7f6a', coast: '#5f8fa8', rivers: k > 0.004 ? 3 : 2 });
+    ctx.textBaseline = 'middle';
+    for (const [n, lo, la, sz] of TOWNS) { const [x, y] = proj(lo, la); if (x < -50 || y < -20 || x > W + 50 || y > H + 20) continue; if (sz < 2 && k < 0.0012) continue; ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(x, y, 2 + sz, 0, 7); ctx.fill(); ctx.font = '600 ' + (12 + sz * 2) + 'px "Barlow Condensed", sans-serif'; ctx.fillText(n, x + 6, y - 8); }
+    ctx.font = '700 15px "Barlow Condensed", sans-serif';
+    for (const a of o.airports || []) { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.fillText('✈ ' + a.name, x + 9, y + 10); }
+    if (o.plane) { const [x, y] = proj(o.plane.lon, o.plane.lat); ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#0b2533'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#0b2533'; ctx.fillText('You are here', x + 11, y - 10); }
+    if (spot) { const [x, y] = proj(spot.lon, spot.lat); ctx.fillStyle = '#ff3fa4'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - 18, 9, Math.PI * 0.75, Math.PI * 2.25); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#7a0046'; ctx.font = '700 17px "Barlow Condensed", sans-serif'; ctx.fillText(spot.name || 'My spot', x + 12, y - 18); }
+    ctx.fillStyle = '#0b2533aa'; ctx.font = '600 13px Barlow, sans-serif'; const km = 100 / k / 1000; ctx.fillText((km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(km < 10 ? 1 : 0) + ' km') + ' ⟷ 100 px', 10, H - 14);
+  };
+  const toLL = (px, py) => { const W = host.clientWidth, H = host.clientHeight; return fromXY(cx + (px - W / 2) / k, cy - (py - H / 2) / k); };
+  const zoomAt = (f, px, py) => { const W = host.clientWidth, H = host.clientHeight, nk = clamp(k * f, KMIN, KMAX); const mx = cx + (px - W / 2) / k, my = cy - (py - H / 2) / k; k = nk; cx = mx - (px - W / 2) / k; cy = my + (py - H / 2) / k; draw(); };
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY, cx, cy, moved: 0 }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy)); cx = drag.cx - dx / k; cy = drag.cy + dy / k; draw(); });
+  cv.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && d.moved < 6) { const [lon, lat] = toLL(e.offsetX, e.offsetY); o.onPick && o.onPick(lon, lat); } });
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.offsetX, e.offsetY); }, { passive: false });
+  zb.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) zoomAt(+b.dataset.z, host.clientWidth / 2, host.clientHeight / 2); });
+  addEventListener('resize', draw); requestAnimationFrame(draw);
+  return { setSpot(lon, lat, name) { spot = typeof lon === 'number' ? { lon, lat, name } : null; draw(); }, close() { removeEventListener('resize', draw); } };
+}
+// In flight: a slim pink beacon over your spot, with its name and distance
+function placeSpot() {
+  if (!W3.built) return;
+  const sp = getSpot();
+  if (!W3.spotObj) {
+    const g = new T.Group(), col = 0xff3fa4;
+    const beam = new T.Mesh(new T.CylinderGeometry(14, 14, 1600, 6, 1, true), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false }));
+    beam.position.y = 800; g.add(beam);
+    const ring = new T.Mesh(new T.TorusGeometry(70, 9, 4, 12), new T.MeshBasicMaterial({ color: col })); ring.rotation.x = Math.PI / 2; ring.position.y = 120; g.add(ring); g.userData.ring = ring;
+    const lb = M.label('My spot', '#ffffff', '#c2187fe6'); lb.position.y = 260; g.add(lb); g.userData.lb = lb;
+    W3.scene.add(g); W3.spotObj = g;
+  }
+  const g = W3.spotObj; g.visible = !!sp; if (!sp) return;
+  const p = spotXY(sp); g.userData.x = p.x; g.userData.y = p.y; g.userData.name = sp.name || 'My spot'; g.userData.gy = undefined;
+  g.position.set(p.x, 0, -p.y);
+}
+function updateSpot(rt) {
+  const g = W3.spotObj; if (!g || !g.visible) return;
+  if (F.ces) { if (g.userData.gy === undefined) { const [lo, la] = fromXY(g.userData.x, g.userData.y), h = TER.heightAt(lo, la); if (h !== undefined) g.userData.gy = h; } g.position.y = g.userData.gy || 0; } else g.position.y = 0;
+  g.userData.ring.rotation.z = rt * 0.8;
+  const d = Math.hypot(F.st.x - g.userData.x, F.st.y - g.userData.y);
+  g.userData.lb.userData.setText(g.userData.name + ' · ' + (d < 2000 ? Math.round(d / 10) * 10 + ' m' : Math.round(d / 1000) + ' km'));
+  if (d < 600 && F.st.h - (g.userData.gy || 0) < 1500 && !F.events.has('spot')) { F.events.add('spot'); showWarn('blu', 'You flew over ' + g.userData.name + '!', 4); }
+}
+
 // Controls
 const KEYS = {};
 addEventListener('keydown', e => {
-  if (!F || !F.live || !$('fly').classList.contains('on')) return;
+  if (!F || !F.live || !$('fly').classList.contains('on') || SM) return;
   const k = e.key;
   if (k === 'Escape') { e.preventDefault(); return pauseMenu(!$('pauseMenu').classList.contains('on')); }
   if ($('pauseMenu').classList.contains('on')) return;
@@ -1077,6 +1215,7 @@ addEventListener('keydown', e => {
   if (k === 'c' || k === 'C') W3.camMode = (W3.camMode + 1) % 3;
   if (k === 'l' || k === 'L') tryLand();
   if (k === 'g' || k === 'G') toggleGear();
+  if (k === 'm' || k === 'M') { e.preventDefault(); return openSpotMap(); }
   if (k === 'p' || k === 'P') F.paused = !F.paused;
   if (k >= '1' && k <= '6') setWarp([1, 2, 5, 20, 60, 120][+k - 1]);
 });
@@ -1144,11 +1283,14 @@ function landable() {
   if (st.v > vmax) return 'Slow below ' + Math.round(vmax * 3.6) + ' km/h to land';
   return 'ok';
 }
-function tryLand() { if (!F || !F.live) return; const l = landable(); if (l === 'ok' && F.free) return freeTouchdown(nearestAir(F.st.x, F.st.y)); if (l === 'ok') endFlight('success'); else if (l) showWarn('amb', l, 3); }
+function tryLand() { if (!F || !F.live) return; const l = landable(); if (l === 'ok' && F.free) return freeTouchdown({ kind: 'runway', air: nearestAir(F.st.x, F.st.y) }); if (l === 'ok') endFlight('success'); else if (l) showWarn('amb', l, 3); }
 
-function freeTouchdown(a) {
-  const st = F.st; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
-  showWarn('blu', a ? 'Landed at ' + a.name + '. Brake with B, or throttle up to take off again.' : 'Landed in a field. Throttle up to take off again.', 5);
+function freeTouchdown(surf) {
+  surf = surf && surf.kind ? surf : { kind: surf ? 'runway' : 'land', air: surf || null };
+  const st = F.st, a = surf.air; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
+  showWarn('blu', surf.kind === 'runway' ? 'Landed on the runway at ' + a.name + '. Brake with B, or throttle up to take off again.'
+    : surf.kind === 'grass' ? 'Landed on the grass beside the runway at ' + a.name + '. Bumpy, and the brakes grip less on grass. Throttle up to take off again.'
+    : 'Landed in a field. Rough ground: in a mission that costs a small repair bill. Throttle up to take off again.', 6);
 }
 function stepFlight(rdt) {
   const st = F.st, c = F.c, s = F.s; F.lastRdt = rdt;
@@ -1200,7 +1342,7 @@ function stepFlight(rdt) {
     if (!F.ap && !st.onGround) P.pitchHold(s, st, c, F.gamCmd, dt);
     const vz = st.v * Math.sin(st.gam), wasGround = st.onGround;
     out = P.step(s, st, c, dt);
-    if (wasGround && !st.onGround) { F.gamCmd = 5 * Math.PI / 180; showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
+    if (wasGround && !st.onGround) { F.gamCmd = 5 * Math.PI / 180; F.airAt = F.airAt || performance.now(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
     F.t += dt; F.maxH = Math.max(F.maxH, st.h);
     if ((F.logT += dt) > 20 || !F.log.length) { F.logT = 0; F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L }); }
@@ -1209,7 +1351,10 @@ function stepFlight(rdt) {
     if (!F.free && !isLastLeg() && Math.hypot(st.x - t.x, st.y - t.y) < 5000) { F.leg++; showWarn('blu', 'Checkpoint ' + t.name + '! Now head for ' + target().name, 5); if (F.warp > 5) F.warp = 5; renderControls(); }
     if (F.free && !st.onGround && st.h <= F.gnd) {
       st.h = F.gnd; const sink = -vz;
-      if (sink < 4 && st.v < Math.max(2.4 * s.vStall, 75) && c.gear !== false) { const a = nearestAir(st.x, st.y); freeTouchdown(Math.hypot(st.x - a.x, st.y - a.y) < 3000 ? a : null); }
+      const surf = surfaceAt(st.x, st.y), soft = sink < 3 && st.v < 1.5 * s.vStall;
+      if (surf.kind === 'water' && soft) respawnFree(c.gear === false ? 'Ditched in the water with the wheels up: the plane skimmed, slowed and floated. Good choice. In a mission, a boat tow and drying out the engine cost repairs.' : 'Splash! The wheels caught the water and flipped the plane over. Raise the gear (G) before landing on water. No charge in free fly: back to the runway.');
+      else if (surf.kind === 'water') respawnFree('Hit the water at ' + Math.round(sink) + ' m/s. Water is hard at speed! No charge in free fly: back to the runway.');
+      else if (sink < 4 && st.v < Math.max(2.4 * s.vStall, 75) && c.gear !== false) freeTouchdown(surf);
       else respawnFree(c.gear === false && sink < 4 ? 'Belly landing with the gear up! No charge in free fly: back to the runway.' : 'Crashed at ' + Math.round(sink) + ' m/s. No charge in free fly: back to the runway.');
       break;
     }
@@ -1229,10 +1374,12 @@ function stepFlight(rdt) {
     }
     if (!st.onGround && st.h <= F.gnd) {
       st.h = F.gnd;
-      const sink = -vz, near = Object.values(AIR).find(a => Math.hypot(st.x - a.x, st.y - a.y) < 3000);
-      const gentle = sink < 4 && st.v < Math.max(2.4 * s.vStall, 75);
-      if (near && gentle) endFlight(near === target() && isLastLeg() ? 'success' : 'wrong', near === target() ? '' : 'You landed at ' + near.name + '.');
-      else if (sink < 3 && st.v < 1.5 * s.vStall) endFlight('field', 'You put it down in a field ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
+      const sink = -vz, surf = surfaceAt(st.x, st.y), near = surf.air, gearUp = c.gear === false;
+      const gentle = sink < 4 && st.v < Math.max(2.4 * s.vStall, 75), soft = sink < 3 && st.v < 1.5 * s.vStall;
+      F.touch = { kind: surf.kind, sink, gearUp };
+      if (surf.kind === 'water' && soft) endFlight(gearUp ? 'ditch' : 'flip', 'You came down in the water ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
+      else if (near && gentle) endFlight(near === target() && isLastLeg() ? 'success' : 'wrong', near === target() ? '' : 'You landed at ' + near.name + '.');
+      else if (soft) endFlight(gearUp ? 'belly' : 'field', 'You put it down in a field ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
       else endFlight(st.fuel <= 0 ? 'fuel' : out.stalled ? 'stall' : 'crash', st.fuel <= 0 ? 'The engine stopped and the glide ran out ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.' : ((F.hill = F.ces && sink < 4) ? 'You flew into rising ground (a hill or mountain).' : 'Impact at ' + Math.round(sink) + ' m/s descent.'));
       break;
     }
@@ -1265,7 +1412,6 @@ function stepFlight(rdt) {
 const RADAR = { ranges: [50, 200, 800], i: 1 };
 const setRadarRanges = free => { RADAR.ranges = free ? [10, 50, 200] : [50, 200, 800]; RADAR.i = free ? 0 : 1; };
 let hudT = 0;
-const c_gearTxt = () => F.c.gear === false ? ' · gear up' : '';
 function hud() {
   const st = F.st, s = F.s, o = F.last || {}, t = target();
   const dT = Math.hypot(st.x - t.x, st.y - t.y) / 1000;
@@ -1280,15 +1426,28 @@ function hud() {
     const dm = Math.hypot(st.x - t.x, st.y - t.y, st.h - t.h), best = G.course && G.course.t;
     $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>Course time: <b>${F.ringT0 === null ? '–' : fmtT(F.t - F.ringT0)}</b>${best ? ' · best ' + fmtT(best) : ''}</span><span>${windText(st)}</span>${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   }
+  const sp = getSpot(); if (sp) { const q = spotXY(sp), d = Math.hypot(st.x - q.x, st.y - q.y); $('hRow').insertAdjacentHTML('beforeend', `<span style="color:#ff9fd2">${esc(sp.name || 'My spot')}: <b>${d < 2000 ? Math.round(d / 10) * 10 + ' m' : Math.round(d / 1000) + ' km'}</b></span>`); }
   const kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0;
-  $('inst').innerHTML = `
-    <div><b>${Math.round(st.v * 3.6)}</b><span>km/h airspeed</span></div>
-    <div><b>${Math.round(st.h).toLocaleString()}</b><span>m altitude${F.ap ? ' · AP ' + Math.round(F.apAlt) : ''}${F.ces && !st.onGround ? ' · ' + Math.round(st.h - F.gnd).toLocaleString() + ' m above ground' : ''}</span></div>
-    <div><b>${(st.v * Math.sin(st.gam)).toFixed(1)}</b><span>m/s climb${!F.ap && !st.onGround ? ' · set ' + (F.gamCmd * 180 / Math.PI).toFixed(0) + '°' : ''}${c_gearTxt()}</span></div>
-    <div><b>${Math.round(F.c.th * 100)} %</b><span>throttle</span><div class="gauge"><i style="width:${F.c.th * 100}%;background:var(--sun)"></i></div></div>
-    <div><b style="color:${F.c.aoa > P.A_STALL - 2 ? 'var(--bad)' : '#fff'}">${F.c.aoa.toFixed(1)}°</b><span>angle of attack (stall ${P.A_STALL}°)</span><div class="gauge"><i style="width:${clamp((F.c.aoa + 6) / 26 * 100, 0, 100)}%;background:${F.c.aoa > P.A_STALL - 2 ? 'var(--bad)' : 'var(--ok)'}"></i></div></div>
-    <div><b>${Math.round(fuelL)} L</b><span>fuel · ${kmL ? kmL.toFixed(1) + ' km/L' : '–'}</span><div class="gauge"><i style="width:${100 * st.fuel / s.fuelKg}%;background:${st.fuel < s.fuelKg * 0.15 ? 'var(--bad)' : 'var(--ok)'}"></i></div></div>`;
-  forces(o);
+  // the always-on instruments: airspeed and thrust, the horizon, altitude, climb and fuel
+  $('iSpd').textContent = Math.round(st.v * 3.6);
+  $('iThBar').style.cssText = 'width:' + F.c.th * 100 + '%;background:var(--sun)';
+  $('iTh').textContent = Math.round(F.c.th * 100) + ' % · ' + (o.T ? (o.T / 1000).toFixed(o.T < 10000 ? 2 : 1) + ' kN' : '0 kN');
+  $('iAlt').textContent = Math.round(st.h).toLocaleString();
+  $('iAltU').textContent = 'm' + (F.ap ? ' · AP ' + Math.round(F.apAlt).toLocaleString() : '') + (F.ces && !st.onGround ? ' · ' + Math.round(st.h - F.gnd).toLocaleString() + ' above ground' : '');
+  const vs = st.v * Math.sin(st.gam); $('iVs').textContent = (vs > 0.05 ? '↑ ' : vs < -0.05 ? '↓ ' : '') + Math.abs(vs).toFixed(1) + ' m/s';
+  $('iFuelBar').style.cssText = 'width:' + 100 * st.fuel / s.fuelKg + '%;background:' + (st.fuel < s.fuelKg * 0.15 ? 'var(--bad)' : 'var(--ok)');
+  $('iFuel').textContent = Math.round(fuelL) + ' L';
+  $('iSub').textContent = (F.c.gear === false ? 'Gear up' : 'Gear down') + (F.ap ? ' · Autopilot' : '') + (F.warp > 1 ? ' · ' + F.warp + '× time' : '');
+  // optional flight details
+  if (!HUD.details) $('details').innerHTML = ''; else {
+    const kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0, warnA = F.c.aoa > P.A_STALL - 2;
+    $('details').innerHTML = `<div><b style="color:${warnA ? 'var(--bad)' : '#fff'}">${F.c.aoa.toFixed(1)}°</b><span>angle of attack (stall ${P.A_STALL}°)</span></div>
+      <div><b>${kmL ? kmL.toFixed(1) : '–'}</b><span>km per litre</span></div>
+      <div><b>${!F.ap && !st.onGround ? (F.gamCmd * 180 / Math.PI).toFixed(0) + '°' : '–'}</b><span>climb angle set (↑/↓)</span></div>`;
+  }
+  // keyboard guide: until a little after take-off, always, or never
+  const kg = $('keys'); kg.classList.toggle('off', HUD.keys === 'off'); kg.classList.toggle('fade', HUD.keys === 'auto' && !!F.airAt && performance.now() - F.airAt > 12000);
+  if (HUD.forces) forces(o);
   // warnings
   const now = performance.now(); const live = [];
   if (o.stalled) live.push(['red', 'STALL: push the nose down']);
@@ -1344,10 +1503,41 @@ function radar() {
   // classmates
   const others = []; const tri = (px, py, ang, col, s) => { ctx.save(); ctx.translate(px, py); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.7, s); ctx.lineTo(-s * 0.7, s); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.restore(); };
   for (const p of peers) { const f = p.presence && p.presence.f; if (!f || (p.isMe && p.sameTab) || typeof f.x !== 'number') continue; const [px, py] = P2(f.x, f.y); tri(px, py, f.p || 0, '#ffd23f', 9); ctx.fillStyle = '#ffd23f'; ctx.font = '600 20px Barlow, sans-serif'; ctx.fillText(String(p.presence.n || '').slice(0, 14), px + 10, py - 8); others.push(p); }
+  const sp = getSpot();
+  if (sp) { // your spot: a pink pin, or an arrow on the edge when it's off the radar
+    const q = spotXY(sp); let [px, py] = P2(q.x, q.y); const dx = px - c, dy = py - c, r = Math.hypot(dx, dy), lim = c - 16;
+    ctx.fillStyle = '#ff3fa4'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    if (r > lim) { px = c + dx / r * lim; py = c + dy / r * lim; ctx.save(); ctx.translate(px, py); ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 6); ctx.lineTo(-8, 6); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    else { ctx.beginPath(); ctx.moveTo(px, py - 10); ctx.lineTo(px + 8, py); ctx.lineTo(px, py + 10); ctx.lineTo(px - 8, py); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  }
   tri(c, c, st.psi, '#fff', 12);
   ctx.fillStyle = '#ffffffcc'; ctx.font = '800 26px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', c, 26); ctx.textAlign = 'left';
   ctx.restore();
   $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying' : (NET.online ? 'No classmates in the air' : '');
+}
+
+// What shows on the flight screen (pause menu → Show on screen), saved on this computer
+const HUD = Object.assign({ info: true, radar: true, details: false, forces: false, ctrl: true, keys: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem('ept-hud') || '{}'); } catch (e) { return {}; } })());
+function applyHud() {
+  for (const k of ['info', 'radar', 'details', 'forces', 'ctrl']) $('fly').classList.toggle('hide-' + k, !HUD[k]);
+  document.querySelectorAll('[data-hud]').forEach(el => { if (el.type === 'checkbox') el.checked = !!HUD[el.dataset.hud]; else el.value = HUD[el.dataset.hud]; });
+  if (F && F.live) { $('keys').classList.toggle('off', HUD.keys === 'off'); $('keys').classList.toggle('fade', HUD.keys === 'auto' && !!F.airAt && performance.now() - F.airAt > 12000); }
+}
+document.querySelector('.pmShow').addEventListener('change', e => {
+  const el = e.target.closest('[data-hud]'); if (!el) return;
+  HUD[el.dataset.hud] = el.type === 'checkbox' ? el.checked : el.value;
+  try { localStorage.setItem('ept-hud', JSON.stringify(HUD)); } catch (er) { }
+  applyHud(); if (F && F.live) hud();
+});
+applyHud();
+// pitch ladder for the artificial horizon (2.2 px per degree)
+const ADI_K = 2.2;
+$('adiLad').innerHTML = [-20, -15, -10, -5, 5, 10, 15, 20].map(d => { const y = -d * ADI_K, w = d % 10 ? 8 : 15; return `<line x1="${-w}" x2="${w}" y1="${y}" y2="${y}"/>` + (d % 10 ? '' : `<text x="${w + 3}" y="${y + 2.5}" stroke="none">${Math.abs(d)}</text>`); }).join('');
+function adi() {
+  const st = F.st, pitch = (st.gam * 180 / Math.PI) + F.c.aoa - F.s.inc, bank = F.c.bank * 180 / Math.PI;
+  $('adiG').setAttribute('transform', `rotate(${(-bank).toFixed(2)}) translate(0 ${(clamp(pitch, -40, 40) * ADI_K).toFixed(2)})`);
+  $('adiBank').setAttribute('transform', `rotate(${(-bank).toFixed(2)})`);
+  const hd = ((st.psi * 180 / Math.PI) % 360 + 360) % 360; $('iHdg').textContent = 'HDG ' + String(Math.round(hd) % 360).padStart(3, '0') + '° ' + compass(hd);
 }
 
 // 3D update for the flight
@@ -1385,6 +1575,7 @@ function draw3D(rt) {
   if (W3.camMode === 0) W3.cam.lookAt(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(cg) * 120, -(st.y + fy * 120)); // chase: plane just below the middle of the screen
   else { const d = W3.camMode === 1 ? 30 : 0; W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
   W3.beacons.forEach(b => b.userData.ring && (b.userData.ring.rotation.z = rt * 0.6));
+  updateSpot(rt);
   // sky and light by clock: sunset after 19:00
   const clock = 6 + F.t / 3600, dusk = clamp((clock - 19) / 2, 0, 1), dawn = clamp((7 - clock), 0, 1) * 0.25, dim = Math.max(dusk, dawn);
   const topC = new T.Color(0x2f7fd6).lerp(new T.Color(0x1a1846), dim), midC = new T.Color(0x8fd0f5).lerp(new T.Color(0xff8a5c), dim), botC = new T.Color(0xd8f0fb).lerp(new T.Color(0xffc08a), dim);
@@ -1431,11 +1622,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const rdt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   const r = R3;
-  if (F && F.live && $('fly').classList.contains('on')) {
+  if (F && F.live && $('fly').classList.contains('on') && !SM) {
     stepFlight(rdt);
     if (!F.live) return;
     const asp = sizeTo($('fly')); W3.cam.aspect = asp; W3.cam.updateProjectionMatrix();
-    draw3D(now / 1000);
+    draw3D(now / 1000); adi();
     if (F.ces) { W3.cam.updateMatrixWorld(); const [lo, la] = fromXY(F.st.x, F.st.y); TER.sync(W3.cam, lo, la, F.st.x, -F.st.y, F.t); TER.render(); }
     W3.fgHemi.intensity = W3.hemi.intensity; W3.fgSun.color.copy(W3.sun.color);
     W3.fgCam.position.copy(W3.cam.position); W3.fgCam.quaternion.copy(W3.cam.quaternion); W3.fgCam.aspect = W3.cam.aspect; W3.fgCam.updateProjectionMatrix();

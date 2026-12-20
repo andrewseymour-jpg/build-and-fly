@@ -101,5 +101,40 @@ globalThis.makeTerrain = function (cfg) {
     if (typeof simSeconds === 'number') v.clock.currentTime = C.JulianDate.fromDate(new Date(Date.UTC(2026, 5, 21, 9, 0, 0) + simSeconds * 1000), v.clock.currentTime);
   };
   T.render = function () { if (!T.ready) return; T.viewer.resize(); T.viewer.render(); };
+
+  // A flat satellite map with street and town names, for finding your house. Click to drop a pin.
+  // o: { spot: {lon, lat, name}, plane: {lon, lat}, airports: [{lon, lat, name}], onPick(lon, lat) }
+  // Returns { setSpot(lon, lat, name), close() }. Only works once the satellite terrain has loaded.
+  T.openMap = function (host, o) {
+    if (!T.ready || !C) return null;
+    const v = new C.Viewer(host, {
+      sceneMode: C.SceneMode.SCENE2D, mapProjection: new C.WebMercatorProjection(),
+      baseLayer: C.ImageryLayer.fromWorldImagery({ style: C.IonWorldImageryStyle.AERIAL_WITH_LABELS }),
+      terrainProvider: new C.EllipsoidTerrainProvider(), geocoder: true,
+      animation: false, timeline: false, baseLayerPicker: false, homeButton: false, sceneModePicker: false,
+      navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false, msaaSamples: 1,
+    });
+    v.scene.globe.enableLighting = false;
+    const css = c => C.Color.fromCssColorString(c);
+    const lbl = (text, col) => ({ text, font: '600 15px sans-serif', fillColor: C.Color.WHITE, outlineColor: css(col), outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -20), disableDepthTestDistance: Infinity });
+    for (const a of o.airports || []) v.entities.add({ position: C.Cartesian3.fromDegrees(a.lon, a.lat), point: { pixelSize: 10, color: css('#0b3d57'), outlineColor: C.Color.WHITE, outlineWidth: 2 }, label: lbl('✈ ' + a.name, '#0b3d57') });
+    if (o.plane) v.entities.add({ position: C.Cartesian3.fromDegrees(o.plane.lon, o.plane.lat), point: { pixelSize: 14, color: css('#ffd23f'), outlineColor: css('#0b2533'), outlineWidth: 3 }, label: lbl('You are here', '#7a5c00') });
+    let pin = null;
+    const setSpot = (lon, lat, name) => {
+      if (pin) v.entities.remove(pin); pin = null;
+      if (typeof lon !== 'number') return;
+      pin = v.entities.add({ position: C.Cartesian3.fromDegrees(lon, lat), point: { pixelSize: 16, color: css('#ff3fa4'), outlineColor: C.Color.WHITE, outlineWidth: 3 }, label: lbl(name || 'My spot', '#a0005a') });
+    };
+    if (o.spot) setSpot(o.spot.lon, o.spot.lat, o.spot.name);
+    const h = new C.ScreenSpaceEventHandler(v.scene.canvas);
+    h.setInputAction(e => {
+      const c = v.camera.pickEllipsoid(e.position, v.scene.globe.ellipsoid); if (!c) return;
+      const g = C.Cartographic.fromCartesian(c), lon = C.Math.toDegrees(g.longitude), lat = C.Math.toDegrees(g.latitude);
+      if (o.onPick) o.onPick(lon, lat);
+    }, C.ScreenSpaceEventType.LEFT_CLICK);
+    const f = o.spot || o.plane;
+    v.camera.setView({ destination: f ? C.Cartesian3.fromDegrees(f.lon, f.lat, o.spot ? 6000 : 60000) : C.Rectangle.fromDegrees(-66.6, 43.3, -59.7, 47.3) });
+    return { setSpot, close() { h.destroy(); v.destroy(); } };
+  };
   return T;
 };

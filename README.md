@@ -83,6 +83,21 @@ How it behaves:
 - **Compare designs** (Hangar): pick a saved plane and see every number side by side, with better and worse highlighted. It counts how many things changed and reminds students that a fair test changes one thing at a time.
 - **Flight graphs** (after each mission): altitude over the ground below, airspeed against ground speed (the gap is the wind), and fuel left over distance. A small copy of each flight's track is kept in its flight record.
 
+## My spot, landing surfaces and the flight screen
+
+- **My spot**: on the Missions screen (or press M in flight) students drop a pin on a map: their house, school or a favourite place. With the satellite map on it is a flat satellite view with street names and a search box; otherwise it is the chart. The spot is saved in that browser only and never sent to the teacher or classmates. In flight it shows as a pink beacon with its distance, and as a pink marker (or edge arrow) on the radar. Classmates still see each other's planes on the radar, so students who don't want to show their street can pick a nearby landmark. The search box sends what is typed to Cesium ion's geocoder.
+- **Airports**: Halifax, Greenwood (14 Wing), Moncton, Fredericton, Québec City, Ottawa, Toronto. Greenwood is a free-fly start and a place to land; it is not part of a mission.
+- **Where you touch down matters**:
+  - Runway: a normal landing, graded smooth, firm or hard by sink rate.
+  - Grass beside the runway: it counts, but the debrief notes the rougher surface. On the satellite map the real runways don't line up with the game's model, so anywhere within 1.8 km of the airport counts as the runway.
+  - Field away from an airport, gentle and wheels down: field landing, 4 % repair.
+  - Wheels up on land: belly landing, 8 % repair. At the destination the mission still counts, but the belly repair is charged.
+  - Water, slow and gentle with the wheels up: ditched, floated and towed in, 8 % repair.
+  - Water with the wheels down: the wheels dig in and flip the plane, 12 % repair.
+  - Anything too fast: a crash, as before. In free fly nothing is charged, but each case gets its own message.
+- **Flight screen**: the radar and an instrument panel (airspeed, thrust, artificial horizon with heading, altitude, climb, fuel) are always shown. Pause (Esc), then "Show on screen", toggles mission info, radar, flight details (angle of attack, km per litre), the forces diagram, the on-screen buttons and the keyboard guide. By default the guide fades 12 s after take-off. These choices are saved per browser.
+- When you change files, bump the `?v=` tag on the script links in index.html so browsers load the new versions.
+
 ## Hosting
 
 Any static host works: GitHub Pages, Netlify or Cloudflare Pages. Upload the folder as is. `index.html` loads Three.js from cdnjs, and supabase-js and CesiumJS from jsDelivr, so school filters must allow those CDNs (plus `*.cesium.com` and Bing's `*.virtualearth.net` for satellite imagery).
