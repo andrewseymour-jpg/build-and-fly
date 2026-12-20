@@ -143,7 +143,7 @@ function show(s) {
   if (s === 'school') renderSchool();
   if (s === 'missions') renderMissions();
   if (s === 'class') renderClass();
-  if (s === 'tunnel') TN.mount($('tnView')); else TN.unmount();
+  if (s === 'tunnel') TN.mount($('tnView')); else { TN.unmount(); $('tnFrom').hidden = true; }
   sendPresence(true);
 }
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.s)));
@@ -616,7 +616,8 @@ function renderSchool() {
   renderTop();
   if (!curQ || (G.qs[curQ.id] && G.qs[curQ.id].ok && !answered)) { curQ = pickQ(); answered = false; qOrder = null; }
   const box = $('qbox');
-  if (!curQ) { box.innerHTML = `<div class="qcard"><h2>You answered every question. Ace!</h2><p>You have earned ${money(G.earned)}. Head to the Hangar and build something amazing.</p></div>`; }
+  if (schoolSnap && curQ && schoolSnap.id === curQ.id && answered) { box.innerHTML = schoolSnap.html; schoolSnap = null; const nq = $('nextQ'); if (nq) nq.focus(); }
+  else if (!curQ) { box.innerHTML = `<div class="qcard"><h2>You answered every question. Ace!</h2><p>You have earned ${money(G.earned)}. Head to the Hangar and build something amazing.</p></div>`; }
   else {
     if (!qOrder) qOrder = curQ.a.map((_, i) => i).sort(() => Math.random() - 0.5);
     const rec = G.qs[curQ.id];
@@ -630,9 +631,42 @@ function renderSchool() {
   $('topics').innerHTML = Object.entries(tp).map(([k, v]) => `<div class="topic"><span>${esc(k)}</span><span class="dim" style="text-align:end">${v.ok}/${v.n}</span><div class="meter"><i style="width:${100 * v.ok / v.n}%"></i></div></div>`).join('');
 }
 const mult = () => G.streak >= 5 ? 1.5 : G.streak >= 3 ? 1.25 : 1;
+// Which wind tunnel part shows a question's idea: keywords in the question, its explanation and its answer first,
+// then the topic. Topics about energy, electricity and navigation only link when a keyword clearly matches.
+const TUNNEL_RULES = [
+  [/variable pitch|propeller pitch|pitch of (the|a) prop/, 'thrust'], [/centre of gravity|center of gravity|\bcg\b/, 'tail'],
+  [/aileron|\broll(s|ing)?\b|\bbank/, 'ail'], [/elevator|\bpitch(es|ing)?\b(?! of)/, 'elev'], [/rudder|\byaw/, 'rud'],
+  [/stall|angle of attack|critical angle/, 'aoa'], [/incidence|wing angle/, 'inc'],
+  [/wingtip|vortex|vortices|aspect ratio|induced drag|wingspan|\bspan\b|glider/, 'span'], [/swept|sweep/, 'sweep'], [/\bchord|wing area/, 'chord'],
+  [/bernoulli|low pressure|high pressure|lower pressure|higher pressure|camber|curved (top|upper)|newton'?s third|downwash|deflect/, 'pressure'],
+  [/streamlin|form drag|parasite|\bblunt|\bnose cone|pointed nose|teardrop/, 'nose'], [/landing gear|retract|\bwheels?\b/, 'gear'],
+  [/\btail(plane)?\b|stabili[sz]er|\bstable|stability/, 'tail'],
+  [/density|thin(ner)? air|altitude|\bhigh up|air pressure/, 'air'],
+  [/propeller|\bprop\b|thrust|jet engine|turbofan|exhaust/, 'thrust'],
+  [/\bweight|heavier|heavy|\bload|gravity/, 'weight'], [/speed.*(squared|twice|double)|(double|twice).*speed|airspeed/, 'speed'],
+];
+const TUNNEL_TOPIC = { 'Four forces': 'forces', 'Wings and lift': 'pressure', 'Drag': 'nose', 'Propulsion': 'thrust', 'Atmosphere': 'air' };
+const STRONG = new Set(['ail', 'elev', 'rud', 'aoa', 'span', 'sweep', 'pressure', 'nose', 'air']);
+// Hand-picked where keywords would pick the wrong part (null: no tunnel link for that question)
+const TUNNEL_PICK = {"a14":null,"n11":null,"c12":null,"w_p18":null,"a4":null,"f11":"thrust","f9":"forces","d3":"speed","e8":"weight","f15":"weight","w24":"inc","w21":"speed","w5":"speed","w11":"weight","d16":"span","d15":"span","d12":"speed","d10":"sweep","d9":"gear","w_p17":"speed","p11":"thrust","p1":"thrust","a12":null,"f12":"forces","w12":"chord","w22":"sweep","e14":null,"e2":null,"f1":"forces","f5":"weight","d7":"forces","c16":"tail","c13":"ail"};
+function tunnelPart(q) {
+  if (q.id in TUNNEL_PICK) return TUNNEL_PICK[q.id];
+  const txt = (q.q + ' ' + q.why + ' ' + q.a[0]).toLowerCase(), aero = q.topic in TUNNEL_TOPIC;
+  for (const [re, id] of TUNNEL_RULES) if (re.test(txt) && (aero || STRONG.has(id))) return id;
+  return TUNNEL_TOPIC[q.topic] || null;
+}
+let schoolSnap = null; // the answered question card, so "Back to the question" returns to it
+function openTunnelFor(q) {
+  const id = tunnelPart(q); if (!id) return;
+  schoolSnap = { id: q.id, html: $('qbox').innerHTML };
+  show('tunnel'); TN.select(id);
+  const f = $('tnFrom'); f.hidden = false; f.querySelector('span').textContent = q.q;
+}
+$('tnFrom').addEventListener('click', e => { if (e.target.closest('button')) { $('tnFrom').hidden = true; show('school'); } });
 $('qbox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !curQ) return;
-  if (b.id === 'nextQ') { curQ = null; answered = false; renderSchool(); return; }
+  if (b.id === 'nextQ') { curQ = null; answered = false; schoolSnap = null; renderSchool(); return; }
+  if (b.id === 'seeTunnel') return openTunnelFor(curQ);
   if (answered || b.dataset.i === undefined) return;
   answered = true;
   const i = +b.dataset.i, right = i === 0;
@@ -646,7 +680,7 @@ $('qbox').addEventListener('click', e => {
   NET.logAnswer({ id: curQ.id, topic: curQ.topic, tier: curQ.tier, correct: right, attempt: rec.n, earned: gain });
   document.querySelectorAll('.opts button').forEach(x => { x.disabled = true; if (+x.dataset.i === 0) x.classList.add('right'); });
   if (!right) b.classList.add('wrong');
-  $('why').innerHTML = `<div class="why"><strong>${right ? 'Correct! +' + money(gain) : 'Not quite.'}</strong> ${esc(curQ.why)}${right ? '' : ' <em>This one will come back later.</em>'}</div><div style="margin-top:12px"><button class="go" id="nextQ">Next question</button></div>`;
+  $('why').innerHTML = `<div class="why"><strong>${right ? 'Correct! +' + money(gain) : 'Not quite.'}</strong> ${esc(curQ.why)}${right ? '' : ' <em>This one will come back later.</em>'}</div><div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="nextQ">Next question</button>${tunnelPart(curQ) ? `<button id="seeTunnel">🌀 See it in the wind tunnel: ${esc(TN.partName(tunnelPart(curQ)))}</button>` : ''}</div>`;
   $('nextQ').focus();
   if (right) { const bo = $('bonus'); bo.textContent = '+' + money(gain); bo.classList.remove('pop'); void bo.offsetWidth; bo.classList.add('pop'); }
   renderTop();

@@ -109,6 +109,7 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
   - Body: nose, tail size, landing gear, weight
 - **Picking a part** flies the camera to it and adds a pink arrow on the plane. Students drag the arrow (or use the slider) and the plane responds: it swings on its stand, the smoke and arrows change, and the panel explains what happened and whether the plane would climb, sink, speed up or slow down. "Give it a bump" shows how the tail steadies the plane.
 - **The flow** is a simple vortex model of the wing and tail (horseshoe vortices), with the fuselage pushing air aside, the propeller's wash and stall turbulence. The forces use the same physics as the flights.
+- **From Ground school**: after a student answers a question about flight, a "See it in the wind tunnel" button opens the matching part (101 of the 179 questions have one). A banner shows the question, and "Back to the question" returns to the answered card. To change which part a question opens, edit `TUNNEL_PICK` in js/main.js (question id to part, or `null` for no button).
 - **Mouse look**: drag anywhere to look around and scroll to zoom. The same works in flight: drag the view to swing the camera around your plane, and it drifts back behind after a moment. Double-click resets it.
 
 ## Hosting

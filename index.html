@@ -87,6 +87,7 @@ section.screen.on{display:block}
 .opts button.wrong{background:#ffe0dc;border-color:#d6402b}
 .opts button:disabled{cursor:default}
 .why{background:#fff;border-radius:12px;padding:12px 16px;border-left:6px solid var(--sea)}
+#seeTunnel{background:var(--sea);color:#fff}#seeTunnel:hover{filter:brightness(1.15)}
 .side{display:grid;gap:12px}
 .streak{display:flex;gap:6px}
 .streak i{flex:1;height:14px;border-radius:4px;background:var(--deep)}
@@ -198,6 +199,8 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 .tnNums div{display:flex;align-items:center;gap:6px}.tnNums i{width:10px;height:10px;border-radius:2px}.tnNums b{margin-left:auto}
 .tnNums p{grid-column:1/-1;margin:4px 0 0;font-size:14px}
 .tnBtns{display:flex;gap:8px;flex-wrap:wrap}
+#tnFrom{position:absolute;left:10px;right:10px;top:10px;z-index:1;display:flex;align-items:center;gap:10px;background:#0b2533e6;border:2px solid var(--sun);border-radius:10px;padding:8px 12px;font-size:14px}
+#tnFrom[hidden]{display:none}#tnFrom span{flex:1}#tnFrom button{min-height:36px;padding:4px 12px;white-space:nowrap}
 @media (max-width:1100px){#tunnel.on{grid-template-columns:180px minmax(0,1fr);grid-template-rows:minmax(380px,1fr) auto;height:auto}#tnInfo{grid-column:1/-1}#tnView{height:60vh}}
 .maprow .maperr{color:#ffb4a8;font-family:monospace;font-size:12px;word-break:break-word}
 .hud{position:absolute;color:#fff;font-family:"Barlow Condensed",sans-serif;text-shadow:0 1px 2px #000a}
@@ -299,7 +302,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 
 <section id="tunnel" class="screen">
   <nav id="tnParts" aria-label="Parts to test"></nav>
-  <div id="tnView"><div class="tnLegend"><span><i style="background:#3b6cff"></i>fast air, low pressure</span><span><i style="background:#ff4a3a"></i>slowed air, high pressure</span></div></div>
+  <div id="tnView"><div id="tnFrom" hidden><b>From Ground school:</b> <span></span><button class="go">← Back to the question</button></div><div class="tnLegend"><span><i style="background:#3b6cff"></i>fast air, low pressure</span><span><i style="background:#ff4a3a"></i>slowed air, high pressure</span></div></div>
   <aside id="tnInfo" class="panel"></aside>
 </section>
 
@@ -386,14 +389,14 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 <div id="bonus"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20d"></script>
-<script src="js/net.js?v=2026-12-20d"></script>
-<script src="js/terrain.js?v=2026-12-20d"></script>
-<script src="js/geo.js?v=2026-12-20d"></script>
-<script src="js/physics.js?v=2026-12-20d"></script>
-<script src="js/questions.js?v=2026-12-20d"></script>
-<script src="js/models.js?v=2026-12-20d"></script>
-<script src="js/tunnel.js?v=2026-12-20d"></script>
-<script src="js/main.js?v=2026-12-20d"></script>
+<script src="js/config.js?v=2026-12-20e"></script>
+<script src="js/net.js?v=2026-12-20e"></script>
+<script src="js/terrain.js?v=2026-12-20e"></script>
+<script src="js/geo.js?v=2026-12-20e"></script>
+<script src="js/physics.js?v=2026-12-20e"></script>
+<script src="js/questions.js?v=2026-12-20e"></script>
+<script src="js/models.js?v=2026-12-20e"></script>
+<script src="js/tunnel.js?v=2026-12-20e"></script>
+<script src="js/main.js?v=2026-12-20e"></script>
 </body>
 </html>

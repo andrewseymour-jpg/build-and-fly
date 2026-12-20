@@ -493,6 +493,7 @@ globalThis.makeTunnel = function (deps) {
     },
     unmount() { active = false; ptr = null; },
     frame(dt, t) { if (!active || !host) return; const asp = deps.sizeTo(host); cam.aspect = asp; cam.updateProjectionMatrix(); frame(dt, t, deps.renderer()); },
+    partName: id => (PART[id] || {}).name || '',
     get state() { return S; }, get forces() { return F; }, get geo() { return geo; }, select,
     handleScreen() { if (!handle) return null; const el = deps.renderer().domElement, r = el.getBoundingClientRect(), [x, y] = screenOf(handle.position, el); return [r.left + x, r.top + y]; },
     probe(x, y, z) { flowSetup(); const o = { x: 0, y: 0, z: 0 }; vel(x, y, z, o); return o; }, // airflow at a point (plane frame), for checks
