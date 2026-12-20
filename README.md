@@ -116,7 +116,7 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
 - **The flow** is a simple vortex model of the wing and tail (horseshoe vortices), with the fuselage pushing air aside, the propeller's wash and stall turbulence. The forces use the same physics as the flights.
 - **From Ground school**: after a student answers a question about flight, a "See it in the wind tunnel" button opens the matching part (101 of the 179 questions have one). A banner shows the question, and "Back to the question" returns to the answered card. To change which part a question opens, edit `TUNNEL_PICK` in js/main.js (question id to part, or `null` for no button).
 - **Status words** in big boxes at the bottom of the right-hand panel (under "Give it a bump") say what the plane would do right now, and change as students move the parts: CLIMBING, SINKING or LEVEL; SPEEDING UP, SLOWING DOWN or STEADY SPEED; STALLED; and ROLLING, NOSE UP/DOWN or YAWING when the plane swings on its stand.
-- **Force arrows** can be switched off with the "force arrows" checkbox on the view, for a clearer look at the plane. The choice is remembered.
+- **Force arrows** always show on *The four forces*. On every other part they are hidden for a clearer look at the plane, unless the "force arrows on every part" checkbox under the view is ticked. The choice is remembered.
 - **Wings** are shaped like a real airfoil (low-poly): a rounded, teardrop leading edge, thickest about a third of the way back, and a thin trailing edge. The game's planes use the same shape.
 - **Mouse look**: drag anywhere to look around and scroll to zoom. The same works in flight: drag the view to swing the camera around your plane, and it drifts back behind after a moment. Double-click resets it.
 
