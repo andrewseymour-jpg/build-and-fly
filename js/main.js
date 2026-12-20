@@ -143,6 +143,7 @@ function show(s) {
   if (s === 'school') renderSchool();
   if (s === 'missions') renderMissions();
   if (s === 'class') renderClass();
+  if (s === 'tunnel') TN.mount($('tnView')); else TN.unmount();
   sendPresence(true);
 }
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.s)));
@@ -590,6 +591,8 @@ function rebuildStagePlane() {
   if (stage.plane) stage.scene.remove(stage.plane);
   stage.plane = M.plane(G.build); stage.plane.position.y = -2.8 + stage.plane.userData.lift; stage.scene.add(stage.plane);
 }
+// Wind tunnel (js/tunnel.js): shares the renderer with the hangar and the flight
+const TN = makeTunnel({ THREE: T, Models: M, Phys: P, renderer: () => renderer(), sizeTo: el => sizeTo(el), els: { parts: $('tnParts'), info: $('tnInfo') } });
 function sizeTo(el) {
   const r = renderer(), w = el.clientWidth, h = el.clientHeight;
   const c = r.domElement; if (c.width !== Math.floor(w * r.getPixelRatio()) || c.height !== Math.floor(h * r.getPixelRatio())) r.setSize(w, h, false);
@@ -1516,6 +1519,14 @@ function radar() {
   $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying' : (NET.online ? 'No classmates in the air' : '');
 }
 
+// Mouse look in flight: drag on the view to look around the plane, scroll to zoom, double-click to reset
+const LOOK = { az: 0, el: 0, zoom: 1, t: 0, drag: null }, Y_AXIS = new T.Vector3(0, 1, 0);
+$('fly').addEventListener('pointerdown', e => { if (!F || !F.live || e.target.tagName !== 'CANVAS' || e.button > 0) return; LOOK.drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; e.target.setPointerCapture(e.pointerId); $('fly').classList.add('looking'); });
+$('fly').addEventListener('pointermove', e => { const d = LOOK.drag; if (!d || d.id !== e.pointerId) return; LOOK.az -= (e.clientX - d.x) * 0.008; LOOK.el = clamp(LOOK.el + (e.clientY - d.y) * 0.006, -0.5, 1.3); d.x = e.clientX; d.y = e.clientY; LOOK.t = performance.now(); });
+for (const ev of ['pointerup', 'pointercancel']) $('fly').addEventListener(ev, () => { if (LOOK.drag) { LOOK.drag = null; LOOK.t = performance.now(); $('fly').classList.remove('looking'); } });
+$('fly').addEventListener('wheel', e => { if (!F || !F.live || e.target.tagName !== 'CANVAS') return; e.preventDefault(); LOOK.zoom = clamp(LOOK.zoom * (e.deltaY > 0 ? 1.12 : 0.89), 0.45, 4); }, { passive: false });
+$('fly').addEventListener('dblclick', e => { if (e.target.tagName === 'CANVAS') Object.assign(LOOK, { az: 0, el: 0, zoom: 1 }); });
+
 // What shows on the flight screen (pause menu → Show on screen), saved on this computer
 const HUD = Object.assign({ info: true, radar: true, details: false, forces: false, ctrl: true, keys: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem('ept-hud') || '{}'); } catch (e) { return {}; } })());
 function applyHud() {
@@ -1570,10 +1581,16 @@ function draw3D(rt) {
   const off = want.sub(p.position);
   if (!W3.camPos) W3.camPos = off.clone();
   W3.camPos.lerp(off, 1 - Math.exp(-rdt * 7.5)); // same easing at any frame rate (0.12 per frame at 60 fps)
-  W3.cam.position.copy(p.position).add(W3.camPos);
+  // look around: drag with the mouse to swing the camera around the plane, scroll to zoom; it drifts back behind after a moment
+  const lk = LOOK;
+  if (!lk.drag && performance.now() - lk.t > 2500) { const k = 1 - Math.exp(-rdt * 1.8); lk.az -= lk.az * k; lk.el -= lk.el * k; }
+  const o = W3.camPos.clone().multiplyScalar(lk.zoom);
+  if (Math.abs(lk.az) > 1e-4 || Math.abs(lk.el) > 1e-4) { o.applyAxisAngle(Y_AXIS, lk.az); const side = new T.Vector3().crossVectors(o, Y_AXIS); if (side.lengthSq() > 1e-6) o.applyAxisAngle(side.normalize(), lk.el); }
+  W3.cam.position.copy(p.position).add(o);
   W3.cam.position.y = Math.max(W3.cam.position.y, F.gnd + 3);
-  if (W3.camMode === 0) W3.cam.lookAt(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(cg) * 120, -(st.y + fy * 120)); // chase: plane just below the middle of the screen
-  else { const d = W3.camMode === 1 ? 30 : 0; W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
+  const orbit = clamp((Math.abs(lk.az) + Math.abs(lk.el)) / 0.3, 0, 1); // while looking around, aim at the plane itself
+  if (W3.camMode === 0) { const a = new T.Vector3(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(cg) * 120, -(st.y + fy * 120)).lerp(p.position, orbit); W3.cam.lookAt(a); } // chase: plane just below the middle of the screen
+  else { const d = (W3.camMode === 1 ? 30 : 0) * (1 - orbit); W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
   W3.beacons.forEach(b => b.userData.ring && (b.userData.ring.rotation.z = rt * 0.6));
   updateSpot(rt);
   // sky and light by clock: sunset after 19:00
@@ -1633,6 +1650,8 @@ function frame(now) {
     r.autoClear = false; r.clear(); r.render(W3.scene, W3.cam); r.clearDepth(); r.render(W3.fg, W3.fgCam); r.autoClear = true;
     if ((hudT += rdt) > 0.1) { hudT = 0; hud(); }
     sendPresence(false);
+  } else if (screen === 'tunnel' && !$('fly').classList.contains('on')) {
+    TN.frame(rdt, now / 1000);
   } else if (screen === 'hangar' && r && stage.scene && !$('fly').classList.contains('on')) {
     const asp = sizeTo($('stage'));
     if (stage.drag === null) stage.rot += rdt * 0.25;

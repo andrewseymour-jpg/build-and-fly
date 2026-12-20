@@ -178,6 +178,27 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 .smBot input{width:160px}.smBot #smInfo{flex:1;color:#cfe3ee}
 .smNote{margin:0;font-size:13px}
 .spotcard .st b{color:#ff8fca}
+#tunnel.on{display:grid;grid-template-columns:210px minmax(0,1fr) 320px;gap:14px;height:calc(100vh - 96px);min-height:520px}
+#tnParts{display:flex;flex-direction:column;gap:4px;overflow:auto;padding-right:4px}
+#tnParts h4{margin:10px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#9fc4d6}
+#tnParts button{display:flex;align-items:center;gap:8px;text-align:left;min-height:38px;padding:4px 10px;background:#0b3d57;font-size:15px}
+#tnParts button[aria-pressed=true]{background:var(--sun);color:#111}
+#tnParts .ic{width:20px;text-align:center;font-size:16px}
+#tnParts .tnReset{margin-top:10px;background:#123447;justify-content:center}
+#tnView{position:relative;border-radius:14px;overflow:hidden;background:#0e2230;min-height:0;touch-action:none}
+#tnView canvas{width:100%;height:100%;display:block;cursor:grab}
+#tnView.canGrab canvas,#tnView.dragging canvas{cursor:move}
+.tnLegend{position:absolute;left:10px;bottom:10px;display:flex;gap:12px;font-size:13px;background:#0b2533cc;padding:4px 10px;border-radius:8px;pointer-events:none;z-index:1}
+.tnLegend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+#tnInfo{margin:0;overflow:auto;display:grid;align-content:start;gap:8px}
+#tnInfo h3{margin:0}#tnInfo p{margin:0;line-height:1.4}
+.tnSl{display:grid;gap:6px}.tnSl input{width:100%}.tnTog{display:flex;gap:8px;align-items:center}
+.tnHint{font-size:13px}
+.tnNums{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;background:#0b2533;border-radius:10px;padding:10px;font-size:14px}
+.tnNums div{display:flex;align-items:center;gap:6px}.tnNums i{width:10px;height:10px;border-radius:2px}.tnNums b{margin-left:auto}
+.tnNums p{grid-column:1/-1;margin:4px 0 0;font-size:14px}
+.tnBtns{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:1100px){#tunnel.on{grid-template-columns:180px minmax(0,1fr);grid-template-rows:minmax(380px,1fr) auto;height:auto}#tnInfo{grid-column:1/-1}#tnView{height:60vh}}
 .maprow .maperr{color:#ffb4a8;font-family:monospace;font-size:12px;word-break:break-word}
 .hud{position:absolute;color:#fff;font-family:"Barlow Condensed",sans-serif;text-shadow:0 1px 2px #000a}
 .glass{background:#06283acc;border-radius:14px;padding:10px 12px;backdrop-filter:blur(3px)}
@@ -202,6 +223,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 #details b{font-family:"Barlow Condensed",sans-serif;font-size:22px;display:block;line-height:1}
 #details span{color:#cfe3ec;font-size:12px}
 #fly.hide-info #hTop,#fly.hide-radar #radarBox,#fly.hide-details #details,#fly.hide-forces #forces,#fly.hide-ctrl #ctrl .row:not(.keep){display:none}
+#fly>canvas{cursor:grab}#fly.looking>canvas{cursor:grabbing}
 #keys{transition:opacity 1.2s}#keys.fade{opacity:0;pointer-events:none}#keys.off{display:none}
 .pmShow{display:grid;gap:6px;text-align:left;background:#0b3d57;border-radius:10px;padding:10px 12px;font-size:15px}
 .pmShow label{display:flex;align-items:center;gap:8px}.pmShow input{width:20px;height:20px}.pmShow select{margin-left:auto}
@@ -243,6 +265,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   <nav id="tabs" role="tablist">
     <button role="tab" data-s="hangar" aria-selected="true">Hangar</button>
     <button role="tab" data-s="school" aria-selected="false">Ground school</button>
+    <button role="tab" data-s="tunnel" aria-selected="false">Wind tunnel</button>
     <button role="tab" data-s="missions" aria-selected="false">Missions</button>
     <button role="tab" data-s="class" aria-selected="false">Class</button>
   </nav>
@@ -272,6 +295,12 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
     <div class="panel" style="margin:0"><h3>Streak</h3><div class="streak" id="streak"></div><p class="dim" style="margin:6px 0 0;font-size:14px">3 in a row pays +25 %, 5 in a row pays +50 %. A question you got wrong comes back later for half pay.</p></div>
     <div class="panel" style="margin:0"><h3 style="margin-bottom:8px">Topics</h3><div id="topics"></div></div>
   </div>
+</section>
+
+<section id="tunnel" class="screen">
+  <nav id="tnParts" aria-label="Parts to test"></nav>
+  <div id="tnView"><div class="tnLegend"><span><i style="background:#3b6cff"></i>fast air, low pressure</span><span><i style="background:#ff4a3a"></i>slowed air, high pressure</span></div></div>
+  <aside id="tnInfo" class="panel"></aside>
 </section>
 
 <section id="missions" class="screen">
@@ -306,7 +335,7 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
   </div>
   <div class="hud glass" id="details"></div>
   <div class="hud glass" id="forces"></div>
-  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu</div>
+  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend<br><kbd>←</kbd>/<kbd>→</kbd> bank to turn<br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu<br>Drag the view to look around · scroll to zoom</div>
   <div class="hud" id="warn"></div>
   <div id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pmHead"><div class="dialog">
     <h2 id="pmHead" style="margin:0">Paused</h2><p class="dim" id="pmTitle" style="margin:0"></p>
@@ -357,13 +386,14 @@ td.num,th.num{text-align:end;font-variant-numeric:tabular-nums}
 <div id="bonus"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/config.js?v=2026-12-20c"></script>
-<script src="js/net.js?v=2026-12-20c"></script>
-<script src="js/terrain.js?v=2026-12-20c"></script>
-<script src="js/geo.js?v=2026-12-20c"></script>
-<script src="js/physics.js?v=2026-12-20c"></script>
-<script src="js/questions.js?v=2026-12-20c"></script>
-<script src="js/models.js?v=2026-12-20c"></script>
-<script src="js/main.js?v=2026-12-20c"></script>
+<script src="js/config.js?v=2026-12-20d"></script>
+<script src="js/net.js?v=2026-12-20d"></script>
+<script src="js/terrain.js?v=2026-12-20d"></script>
+<script src="js/geo.js?v=2026-12-20d"></script>
+<script src="js/physics.js?v=2026-12-20d"></script>
+<script src="js/questions.js?v=2026-12-20d"></script>
+<script src="js/models.js?v=2026-12-20d"></script>
+<script src="js/tunnel.js?v=2026-12-20d"></script>
+<script src="js/main.js?v=2026-12-20d"></script>
 </body>
 </html>

@@ -1,0 +1,500 @@
+// Wind tunnel: a mid-range plane from the game on a stand in a wind tunnel, with smoke streaks showing the airflow.
+// The flow is a simple model of what real wings do: each wing half and the tailplane are "horseshoe vortices"
+// (the swirl a lifting wing makes, which speeds the air up above it, slows it below, pushes it down behind and
+// rolls up into wingtip vortices), the fuselage pushes air aside, and the propeller blows a faster stream back.
+// Streak colour shows pressure: fast air is low pressure (blue), slowed air is high pressure (red).
+// Forces and numbers come from the same physics as the game (Phys), so what students see here is how their plane flies.
+globalThis.makeTunnel = function (deps) {
+  const T = deps.THREE, M = deps.Models, P = deps.Phys;
+  const D2R = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), W8 = P.WING;
+  const BASE = { span: 11, chord: 1.4, fus: 'trainer', eng: 'flat4', tank: 't150', ap: false, paint: 'white', inc: 2, nose: 0.5, tail: 1, sweep: 0 };
+  const S = { b: Object.assign({}, BASE), V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6, sel: 'forces' };
+  const R = { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 }; // how far the plane has swung on its stand (deg) and how fast
+  let s = P.stats(S.b), geo = null, active = false, built = false, host = null, els = deps.els;
+  const fmtKN = n => (Math.abs(n) < 10000 ? (n / 1000).toFixed(2) : (n / 1000).toFixed(1)) + ' kN';
+
+  // ---------- The parts students can pick ----------
+  // key: what it changes (b.* = the plane build). per: change per metre of arrow drag. at(): where the arrow sits
+  // (body frame, nose toward −z) and which way it points. view: camera for a close look.
+  const PARTS = [
+    { id: 'forces', group: 'Forces and air', name: 'The four forces', icon: '⇅',
+      text: 'Lift (green) holds the plane up against weight (blue). Thrust (yellow) pulls it forward against drag (red). In steady level flight lift equals weight and thrust equals drag. Pick any part on the left and watch these arrows change.',
+      view: { t: [0, 0, 0], r: 22, az: -1.15, el: 0.28 } },
+    { id: 'speed', name: 'Airspeed (tunnel fan)', icon: '➜', key: 'V', min: 15, max: 120, step: 1, per: 6, fmt: v => Math.round(v * 3.6) + ' km/h',
+      at: () => ({ p: [0, 2.6, -9], d: [0, 0, 1], world: true }),
+      text: 'Lift and drag grow with the square of speed: twice as fast gives four times the lift. Slow down and the wing must meet the air at a bigger angle to keep lifting, until it stalls. That is the stall speed.',
+      view: { t: [0, 0, -3], r: 20, az: -1.25, el: 0.22 } },
+    { id: 'air', name: 'Air density (altitude)', icon: '⛰', key: 'h', min: 0, max: 10000, step: 100, per: 900, fmt: v => Math.round(v).toLocaleString() + ' m',
+      at: () => ({ p: [-6.5, 3.2, 0], d: [0, 1, 0], world: true }),
+      text: 'Higher up the air is thinner, so the same speed makes less lift and less drag. A plane must fly faster up high to stay up, but it also slips through the thin air more easily: that is why jets cruise high. Piston engines also lose power in thin air.',
+      view: { t: [0, 0, 0], r: 22, az: -1.15, el: 0.28 } },
+    { id: 'pressure', name: 'Low and high pressure', icon: '◐', view: { t: 'wing', r: 9, az: -1.3, el: 0.12 }, slice: true,
+      text: 'Air speeds up over the curved top of the wing, and fast air has lower pressure (Bernoulli). Below the wing the air is slowed and squeezed: higher pressure. Higher pressure underneath pushes the wing up. The wing also turns the air downward, and pushing air down pushes the wing up (Newton\'s third law).' },
+    { id: 'thrust', name: 'Thrust (throttle)', icon: '✈', key: 'th', min: 0, max: 1, step: 0.01, per: 0.25, fmt: v => Math.round(v * 100) + ' %',
+      at: g => ({ p: [0, 0, g.propZ - 1.1], d: [0, 0, -1] }),
+      text: 'The propeller is a spinning wing that throws air backward; the air pushes the plane forward. Watch the fast stream (prop wash) behind it. A propeller\'s thrust falls as you fly faster, which is why jets win at high speed.',
+      view: { t: 'nose', r: 9, az: -0.85, el: 0.22 } },
+    { id: 'aoa', group: 'Wing', name: 'Angle of attack', icon: '∠', key: 'alpha', min: -6, max: 22, step: 0.5, per: 4, fmt: v => v.toFixed(1) + '°',
+      at: g => ({ p: [0, 0.4, g.noseZ - 0.4], d: [0, 1, 0] }),
+      text: 'Tilt the plane: the wing meets the air at a bigger angle and makes more lift, and more drag. Past about 15° the air can\'t follow the curved top any more: it breaks away in swirls, lift collapses and the wing stalls. Lower the nose to recover.',
+      view: { t: [0, 0, 0], r: 15, az: -1.57, el: 0.04 }, slice: true },
+    { id: 'inc', name: 'Wing angle (incidence)', icon: '⟋', key: 'b.inc', min: W8.incMin, max: W8.incMax, step: 0.5, per: 3, fmt: v => v.toFixed(1) + '°',
+      at: g => ({ p: [-g.b * 0.18, g.wingY + 0.5, g.leZ], d: [0, 1, 0] }),
+      text: 'How steeply the wing is bolted onto the body. More wing angle lets the body fly level while the wing still lifts, so the body meets the air head-on with less drag. Too much and the body has to fly nose-down.',
+      view: { t: 'wing', r: 10, az: -1.5, el: 0.08 }, slice: true },
+    { id: 'span', name: 'Wingspan', icon: '↔', key: 'b.span', min: W8.spanMin, max: W8.spanMax, step: 0.5, per: 2, fmt: v => v.toFixed(1) + ' m',
+      at: g => ({ p: [g.b / 2 + 0.4, g.wingY, g.tipZ], d: [1, 0, 0] }),
+      text: 'High-pressure air under the wing curls around the tips to the low-pressure top: those are the wingtip vortices, and they cost induced drag. Long, slender wings spread the lift over more air, so the vortices are weaker and the plane flies further on its fuel. Long wings are heavier and pricier.',
+      view: { t: [0, 0, 0], r: 22, az: 2.6, el: 0.42 }, tips: true },
+    { id: 'chord', name: 'Chord (wing depth)', icon: '▭', key: 'b.chord', min: W8.chordMin, max: W8.chordMax, step: 0.05, per: 0.8, fmt: v => v.toFixed(2) + ' m',
+      at: g => ({ p: [g.b * 0.22, g.wingY + 0.15, g.teZ + 0.5], d: [0, 0, 1] }),
+      text: 'The chord is the distance from the front to the back of the wing. A deeper wing has more area, so more lift at low speed (gentle take-offs and landings), but it is stubbier: weaker vortex control means more induced drag for the same area.',
+      view: { t: 'wing', r: 12, az: -0.9, el: 1.0 } },
+    { id: 'sweep', name: 'Sweep', icon: '⋎', key: 'b.sweep', min: W8.sweepMin, max: W8.sweepMax, step: 1, per: 12, fmt: v => Math.round(v) + '°',
+      at: g => ({ p: [g.b / 2, g.wingY + 0.15, g.tipTeZ + 0.4], d: [0, 0, 1] }),
+      text: 'Swept wings angle back like an arrow. The air "feels" only part of the speed across the wing, which delays shock waves near the speed of sound: great for jets. The cost: less lift at low speed, so swept wings need more speed to take off and land.',
+      view: { t: [0, 0, 0], r: 18, az: -0.6, el: 1.25 } },
+    { id: 'ail', group: 'Controls', name: 'Ailerons (roll)', icon: '⟲', key: 'ail', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'right' : 'left'),
+      at: g => ({ p: [g.ailX, g.wingY + 0.5, g.ailZ], d: [0, 1, 0] }),
+      text: 'The ailerons on the outer wings move opposite ways. The one that goes down adds lift on its side; the one that goes up spoils lift on the other. One wing rises, the other drops, and the plane rolls. Banking is how a plane turns. Long wings roll more slowly.',
+      view: { t: 'ail', r: 10, az: 2.3, el: 0.35 }, tips: true },
+    { id: 'elev', name: 'Elevator (pitch)', icon: '⇕', key: 'elev', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'up (nose up)' : 'down (nose down)'),
+      at: g => ({ p: [-g.tspan * 0.3, g.tailY + 0.5, g.tailTeZ], d: [0, 1, 0] }),
+      text: 'The elevator is the hinged back of the tailplane. Tilt it up and the tail is pushed down, which swings the nose up: the wing meets the air at a bigger angle and the plane climbs. Down does the opposite. This is how you set the climb angle with ↑ and ↓ in the game.',
+      view: { t: 'tail', r: 8, az: -2.2, el: 0.35 }, slice: 'tail' },
+    { id: 'rud', name: 'Rudder (yaw)', icon: '⟷', key: 'rud', min: -1, max: 1, step: 0.05, per: 0.9, fmt: v => v === 0 ? 'centred' : Math.round(Math.abs(v) * 100) + ' % ' + (v > 0 ? 'right' : 'left'),
+      at: g => ({ p: [0.6, g.finTop * 0.75, g.finTeZ], d: [1, 0, 0] }),
+      text: 'The rudder is the hinged back of the fin. It swings the nose left or right (yaw). Pilots use it with the ailerons to make smooth, balanced turns, and to keep straight on the runway in a crosswind.',
+      view: { t: 'tail', r: 8, az: 2.9, el: 0.45 } },
+    { id: 'nose', group: 'Body', name: 'Nose shape', icon: '◁', key: 'b.nose', min: 0, max: 1, step: 0.05, per: 0.4, fmt: v => v < 0.3 ? 'blunt' : v > 0.7 ? 'pointed' : 'standard',
+      at: g => ({ p: [0, 0, g.noseZ - 0.5], d: [0, 0, -1] }),
+      text: 'Air piles up in front of a blunt nose (high pressure, red) and pushes back: form drag. A long, pointed nose lets the air slide around it more smoothly. Streamlining matters more the faster you go.',
+      view: { t: 'nose', r: 7, az: -1.35, el: 0.18 } },
+    { id: 'tail', name: 'Tail size', icon: '⊥', key: 'b.tail', min: W8.tailMin, max: W8.tailMax, step: 0.05, per: 0.35, fmt: v => Math.round(v * 100) + ' %',
+      at: g => ({ p: [g.tspan / 2 + 0.3, g.tailY, g.tailZ], d: [1, 0, 0] }),
+      text: 'The tail works like the feathers on an arrow: if the nose bobs up, the tail meets the air at an angle and pushes it back. A bigger tail steadies the plane faster (press "Give it a bump"). Too small and it wobbles and needs extra trim drag; too big just adds weight and drag.',
+      view: { t: 'tail', r: 11, az: 2.5, el: 0.55 }, slice: 'tail', bump: true },
+    { id: 'gear', name: 'Landing gear', icon: '◎', key: 'gear', toggle: true,
+      text: 'Wheels hanging in the wind add drag all the way. Raising the gear (G in the game) after take-off makes the plane faster and saves fuel. Remember to put it down again before landing!',
+      view: { t: 'gear', r: 8, az: -0.9, el: -0.12 } },
+    { id: 'weight', name: 'Weight (fuel load)', icon: '⛽', key: 'fuel', min: 0, max: 1, step: 0.05, per: 0.3, fmt: v => Math.round(v * 100) + ' % full',
+      at: g => ({ p: [0, 1.6, g.wingZ], d: [0, -1, 0] }),
+      text: 'A heavier plane needs more lift, so it must fly faster or at a bigger angle of attack, which costs more drag and fuel. Fuel itself is heavy: a full tank is a lot of weight. That trade-off is the heart of planning a long flight.',
+      view: { t: [0, 0, 0], r: 20, az: -1.15, el: 0.28 } },
+  ];
+  const PART = Object.fromEntries(PARTS.map(p => [p.id, p]));
+  const getV = k => k.startsWith('b.') ? S.b[k.slice(2)] : S[k];
+  const setV = (k, v) => { if (k.startsWith('b.')) { S.b[k.slice(2)] = v; markBuild(); } else S[k] = v; };
+
+  // ---------- Geometry of the plane (body frame: nose toward −z, up +y, right wing +x), as the model builds it ----------
+  function geom() {
+    const b = S.b, F = s.F, E = s.E, L = F.len, Rr = F.wid / 2, jet = E.kind === 'jet';
+    const c = b.chord, rootC = c * 1.2, tipC = c * 0.75, sw = Math.tan((b.sweep || 0) * D2R) * b.span / 2;
+    const wingZ = jet ? L * 0.05 : -L * 0.12, wingY = F.id === 'pod' || F.id === 'ranger' ? Rr * 0.55 : -Rr * 0.35;
+    const tk = b.tail || 1, tspan = Math.max(2.2, Math.min(6, b.span * 0.32)) * Math.sqrt(tk), tc = Math.max(0.6, c * 0.7) * Math.sqrt(tk);
+    const tailZ = L * 0.43, tailY = Rr * 0.15, fA = 0.725;
+    return {
+      b: b.span, c, rootC, tipC, sw, wingZ, wingY, L, R: Rr, jet,
+      leZ: wingZ - rootC / 2, teZ: wingZ + rootC / 2, tipZ: wingZ + sw, tipTeZ: wingZ + tipC / 2 + sw,
+      qRoot: wingZ - rootC / 4, qTip: wingZ - tipC / 4 + sw,
+      ailX: fA * b.span / 2, ailZ: wingZ + rootC / 2 + (tipC / 2 + sw - rootC / 2) * fA,
+      tspan, tc, tailZ, tailY, tailTeZ: tailZ + tc / 2, tailQ: tailZ - tc / 4,
+      finTop: Rr + 1.3 * Math.sqrt(tk), finTeZ: L / 2,
+      noseZ: -L / 2 - 0.2, propZ: -L / 2 - 0.1, propR: jet ? 0.35 : 0.8 * Math.pow(E.P / 45000, 0.2),
+    };
+  }
+  function markBuild() { S.dirty = true; }
+
+  // ---------- Scene ----------
+  let sc, cam, rig, plane, sting, fan, parts, handleG, hMesh = [], arrows = {}, labels = {}, fx = {};
+  const N = 2200, pos = new Float32Array(N * 3), age = new Float32Array(N), seg = new Float32Array(N * 6), col = new Float32Array(N * 6);
+  let lines;
+  function build() {
+    sc = new T.Scene(); sc.background = new T.Color(0x0e2230); sc.fog = new T.Fog(0x0e2230, 50, 120);
+    sc.add(new T.HemisphereLight(0xdff3ff, 0x30404a, 0.85));
+    const sun = new T.DirectionalLight(0xffffff, 0.8); sun.position.set(-10, 20, -6); sc.add(sun);
+    cam = new T.PerspectiveCamera(40, 1, 0.1, 400);
+    // the tunnel: an eight-sided tube with ribs, a straightener grid upstream and a big fan downstream
+    const tube = new T.Mesh(new T.CylinderGeometry(16, 16, 56, 8, 1, true), new T.MeshLambertMaterial({ color: 0x1d3a4c, side: T.BackSide, flatShading: true }));
+    tube.rotation.x = Math.PI / 2; tube.rotation.y = Math.PI / 8; tube.position.z = 2; sc.add(tube);
+    const ribM = new T.MeshLambertMaterial({ color: 0x2c5670, flatShading: true });
+    for (let z = -24; z <= 28; z += 6.5) { const r = new T.Mesh(new T.TorusGeometry(15.8, 0.16, 4, 8), ribM); r.position.z = z; r.rotation.z = Math.PI / 8; sc.add(r); }
+    const floor = new T.Mesh(new T.PlaneGeometry(24, 56), new T.MeshLambertMaterial({ color: 0x24475c })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -14.7, 2); sc.add(floor);
+    const grid = new T.GridHelper(52, 26, 0x3f7896, 0x2f5f78); grid.scale.set(24 / 52, 1, 1); grid.position.set(0, -14.65, 2); sc.add(grid);
+    const hc = new T.Mesh(new T.CircleGeometry(15.9, 8), new T.MeshBasicMaterial({ color: 0x9fd0e8, wireframe: true, transparent: true, opacity: 0.25 })); hc.position.z = -25; hc.rotation.z = Math.PI / 8; sc.add(hc);
+    fan = new T.Group(); fan.position.z = 29.5; fan.scale.setScalar(1.75);
+    const hub = new T.Mesh(new T.CylinderGeometry(1.2, 1.2, 1.5, 8), M.mat(0x6c7a86)); hub.rotation.x = Math.PI / 2; fan.add(hub);
+    for (let i = 0; i < 6; i++) { const bl = new T.Mesh(new T.BoxGeometry(1.4, 7.2, 0.15), M.mat(0x8fa2b2)); bl.position.y = 4.4; const a = new T.Group(); a.rotation.z = i * Math.PI / 3; bl.rotation.y = 0.5; a.add(bl); fan.add(a); }
+    sc.add(fan);
+    rig = new T.Group(); rig.rotation.order = 'YXZ'; sc.add(rig);
+    sting = new T.Mesh(new T.CylinderGeometry(0.14, 0.2, 1, 6), M.mat(0x9aa6b0)); sc.add(sting);
+    // smoke streaks
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(seg, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3));
+    lines = new T.LineSegments(g, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }));
+    lines.frustumCulled = false; sc.add(lines);
+    for (let i = 0; i < N; i++) spawn(i, true);
+    // force arrows and their labels
+    for (const [k, c] of [['L', 0x5fe08a], ['W', 0x7fd0ff], ['T', 0xffd23f], ['D', 0xff6b6b]]) { arrows[k] = arrow(c, 1); sc.add(arrows[k]); labels[k] = M.label(' ', '#0b2533', '#' + c.toString(16).padStart(6, '0') + 'e6'); sc.add(labels[k]); }
+    // pressure labels ride on the plane
+    labels.lo = M.label('LOW pressure: fast air', '#ffffff', '#2a5fd6e6'); labels.hi = M.label('HIGH pressure: slowed air', '#ffffff', '#d6402be6');
+    handleG = new T.Group(); sc.add(handleG);
+    built = true; rebuildPlane();
+  }
+  function arrow(color, len) {
+    const g = new T.Group(), m = new T.MeshBasicMaterial({ color });
+    const shaft = new T.Mesh(new T.CylinderGeometry(0.09, 0.09, 1, 6), m); shaft.position.y = 0.5; g.add(shaft);
+    const head = new T.Mesh(new T.ConeGeometry(0.28, 0.6, 8), m); g.add(head);
+    g.userData = { shaft, head, len: 0 }; setArrow(g, len); return g;
+  }
+  function setArrow(g, len) { len = Math.max(0.05, len); g.userData.len = len; g.userData.shaft.scale.y = Math.max(0.01, len - 0.55); g.userData.shaft.position.y = (len - 0.55) / 2; g.userData.head.position.y = len - 0.3; }
+  const UP = new T.Vector3(0, 1, 0);
+  function pointArrow(g, from, dir, len) { g.position.copy(from); g.quaternion.setFromUnitVectors(UP, dir.clone().normalize()); setArrow(g, len); }
+
+  function rebuildPlane() {
+    s = P.stats(S.b); geo = geom(); S.dirty = false;
+    if (plane) rig.remove(plane);
+    plane = M.plane(S.b); plane.position.y = 0; rig.add(plane);
+    M.setGear(plane, S.gear ? 0 : 1);
+    if (!labels.lo.parent) { rig.add(labels.lo); rig.add(labels.hi); }
+    labels.lo.position.set(-geo.b * 0.36, geo.wingY + 1.6, geo.wingZ); labels.hi.position.set(-geo.b * 0.36, geo.wingY - 1.5, geo.wingZ);
+    placeHandle();
+  }
+
+  // ---------- The drag arrow for the selected part ----------
+  let handle = null;
+  function placeHandle() {
+    while (handleG.children.length) handleG.remove(handleG.children[0]); hMesh = []; handle = null;
+    const p = PART[S.sel]; if (!p || !p.at) return;
+    const a = p.at(geo), g = new T.Group(), m = new T.MeshBasicMaterial({ color: 0xff3fa4 }), m2 = new T.MeshBasicMaterial({ color: 0xffffff });
+    // a double-headed arrow: drag along it
+    const shaft = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, 1.6, 6), m); g.add(shaft);
+    for (const sgn of [-1, 1]) { const h = new T.Mesh(new T.ConeGeometry(0.22, 0.45, 8), sgn > 0 ? m : m2); h.position.y = sgn * 1.0; if (sgn < 0) h.rotation.x = Math.PI; g.add(h); }
+    const knob = new T.Mesh(new T.SphereGeometry(0.2, 10, 8), m2); g.add(knob);
+    const pick = new T.Mesh(new T.SphereGeometry(0.9, 8, 6), new T.MeshBasicMaterial({ visible: false })); g.add(pick); hMesh.push(pick);
+    g.quaternion.setFromUnitVectors(UP, new T.Vector3(...a.d));
+    g.userData = { local: new T.Vector3(...a.p), dir: new T.Vector3(...a.d), world: !!a.world };
+    handleG.add(g); handle = g;
+  }
+  function updateHandle() {
+    if (!handle) return;
+    const u = handle.userData;
+    if (u.world) { handle.position.copy(u.local); handle.quaternion.setFromUnitVectors(UP, u.dir); }
+    else { handle.position.copy(u.local).applyMatrix4(rig.matrixWorld); handle.quaternion.copy(rig.quaternion).multiply(new T.Quaternion().setFromUnitVectors(UP, u.dir)); }
+    const pulse = 1 + 0.08 * Math.sin(performance.now() / 180); handle.scale.setScalar(pulse * clamp(view.r / 14, 0.6, 1.4));
+  }
+
+  // ---------- Physics: forces from the game's model, plus a stand that lets the plane swing a little ----------
+  let F = {};
+  function physics(dt) {
+    if (S.dirty) rebuildPlane();
+    const r = P.rho(S.h), q = 0.5 * r * S.V * S.V, qn = q / (0.5 * 1.225 * 35 * 35);
+    const th = S.alpha + R.p; // body angle to the airflow
+    const aw = th + S.b.inc, stalled = aw > P.A_STALL;
+    const CL = s.clK * P.CLof(aw), CD = s.CD0 + (S.gear ? s.gearCD : 0) + s.k * CL * CL + P.cdWave(S.V, S.h, s.Mc) + (stalled ? 0.25 : 0);
+    const L = q * s.S * CL, D = q * s.S * CD + q * s.sideA * Math.sin(th * D2R) ** 2, Tn = P.thrust(s, S.th, S.V, S.h);
+    const W = (s.empty + S.fuel * s.fuelKg) * P.g;
+    // the plane can swing on its stand: control surfaces push it, its own stability (tail, wings) pushes back
+    const stab = 0.6 + 1.4 * s.Vh / 0.55, dampP = 0.15 + 0.5 * (s.tailK || 1) * Math.sqrt(qn);
+    R.pv += (qn * (12 * S.elev * (s.tailK || 1) - stab * R.p) - 0.35 * R.p - dampP * R.pv) * dt * 6;
+    R.p = clamp(R.p + R.pv * dt, -12, 14);
+    const dampR = 1.2 + 0.25 * S.b.span * Math.sqrt(qn);
+    R.rv += (qn * 26 * S.ail * (11 / S.b.span) - (0.6 + 0.8 * qn) * R.r - dampR * R.rv) * dt * 4;
+    R.r = clamp(R.r + R.rv * dt, -35, 35);
+    R.yv += (qn * 9 * S.rud * Math.sqrt(s.tailK || 1) - (0.5 + 1.2 * qn * (s.tailK || 1)) * R.y - 1.5 * R.yv) * dt * 4;
+    R.y = clamp(R.y + R.yv * dt, -20, 20);
+    F = { q, r, CL, CD, L, D, T: Tn, W, aw, stalled, th };
+  }
+  function bump() { R.pv += 22; R.rv += 10; }
+
+  // ---------- Airflow ----------
+  const tmp = { x: 0, y: 0, z: 0 };
+  // Velocity induced at p by a straight vortex segment a→b of strength G (with a soft core so nothing blows up)
+  function vseg(px, py, pz, ax, ay, az, bx, by, bz, G, rc, o) {
+    const r1x = px - ax, r1y = py - ay, r1z = pz - az, r2x = px - bx, r2y = py - by, r2z = pz - bz;
+    const cx = r1y * r2z - r1z * r2y, cy = r1z * r2x - r1x * r2z, cz = r1x * r2y - r1y * r2x;
+    const r0x = bx - ax, r0y = by - ay, r0z = bz - az, r02 = r0x * r0x + r0y * r0y + r0z * r0z;
+    const n1 = Math.sqrt(r1x * r1x + r1y * r1y + r1z * r1z) + 1e-6, n2 = Math.sqrt(r2x * r2x + r2y * r2y + r2z * r2z) + 1e-6;
+    const dot = r0x * (r1x / n1 - r2x / n2) + r0y * (r1y / n1 - r2y / n2) + r0z * (r1z / n1 - r2z / n2);
+    const k = G / (4 * Math.PI) * dot / (cx * cx + cy * cy + cz * cz + rc * rc * r02);
+    o.x += k * cx; o.y += k * cy; o.z += k * cz;
+  }
+  let FL = null; // flow settings for this frame
+  function flowSetup() {
+    const g = geo, U = 5 + S.V * 0.13; // the smoke moves slower than the real air, so you can follow it
+    const clW = F.CL, roll = 0.32 * S.ail * s.clK; // aileron: the down-going side gains lift, the other side loses it
+    const GL = 0.5 * clW * g.c * U * 1.25, far = 70;
+    const ailG = 0.5 * roll * g.c * U * 1.25;
+    // tail lift: the tail meets the air at the body angle, minus the wing's downwash, plus the elevator
+    const clT = 0.06 * (F.th * 0.55) - 0.42 * S.elev;
+    FL = { U, g, far, GLl: GL + ailG, GLr: GL - ailG, Gt: 0.5 * clT * g.tc * U, rc: 0.35 * g.c, rct: 0.3 * g.tc,
+      m: U * Math.PI * g.R * g.R * 0.9, sev: clamp((F.aw - (P.A_STALL - 1)) / 4, 0, 1),
+      wash: s.E.kind === 'prop' ? clamp(Math.sqrt(1 + F.T / Math.max(50, F.q * Math.PI * g.propR * g.propR)) - 1, 0, 1.6) * S.th : 0,
+      jet: s.E.kind === 'jet' ? clamp(F.T / Math.max(200, F.q * 0.4), 0, 3) * S.th : 0 };
+  }
+  // velocity in the plane's frame (nose −z): free stream along +z
+  function vel(px, py, pz, o) {
+    const f = FL, g = f.g;
+    o.x = 0; o.y = 0; o.z = f.U;
+    const y0 = g.wingY, x2 = g.b / 2;
+    // left half: far → left tip → root → far; right half: far → root → right tip → far
+    vseg(px, py, pz, -x2, y0, g.qTip + f.far, -x2, y0, g.qTip, f.GLl, f.rc, o);
+    vseg(px, py, pz, -x2, y0, g.qTip, 0, y0, g.qRoot, f.GLl, f.rc, o);
+    vseg(px, py, pz, 0, y0, g.qRoot, 0, y0, g.qRoot + f.far, f.GLl, f.rc, o);
+    vseg(px, py, pz, 0, y0, g.qRoot + f.far, 0, y0, g.qRoot, f.GLr, f.rc, o);
+    vseg(px, py, pz, 0, y0, g.qRoot, x2, y0, g.qTip, f.GLr, f.rc, o);
+    vseg(px, py, pz, x2, y0, g.qTip, x2, y0, g.qTip + f.far, f.GLr, f.rc, o);
+    // tailplane
+    const tx = g.tspan / 2, ty = g.tailY;
+    vseg(px, py, pz, -tx, ty, g.tailQ + f.far, -tx, ty, g.tailQ, f.Gt, f.rct, o);
+    vseg(px, py, pz, -tx, ty, g.tailQ, tx, ty, g.tailQ, f.Gt, f.rct, o);
+    vseg(px, py, pz, tx, ty, g.tailQ, tx, ty, g.tailQ + f.far, f.Gt, f.rct, o);
+    // fuselage: a source at the nose and a sink at the tail push the air around the body
+    for (const [zz, m] of [[g.noseZ + 0.5, f.m], [g.L / 2 - 0.8, -f.m]]) {
+      const dx = px, dy = py, dz = pz - zz, d2 = dx * dx + dy * dy + dz * dz + 0.15, k = m / (4 * Math.PI * d2 * Math.sqrt(d2));
+      o.x += k * dx; o.y += k * dy; o.z += k * dz;
+    }
+    // propeller wash: a faster, twisting stream behind the disc; a jet blows a thin fast stream out of the tail
+    if (f.wash > 0 && pz > g.propZ && pz < g.propZ + 16) {
+      const rr = Math.hypot(px, py), rad = g.propR * (1 - 0.012 * (pz - g.propZ)), fall = 1 - (pz - g.propZ) / 16;
+      if (rr < rad) { const w = f.wash * f.U * fall; o.z += w; o.x += -py * 0.6 * f.wash * fall; o.y += px * 0.6 * f.wash * fall; }
+    }
+    if (f.jet > 0 && pz > g.L / 2 - 0.3 && pz < g.L / 2 + 14 && Math.hypot(px, py) < 0.4 + 0.05 * (pz - g.L / 2)) o.z += f.jet * f.U * (1 - (pz - g.L / 2) / 14);
+    // stall: past the critical angle the flow breaks away from the top of the wing into churning swirls
+    if (f.sev > 0 && Math.abs(px) < x2 * 0.95) {
+      const t = Math.abs(px) / x2, le = g.leZ + (g.qTip - g.qRoot) * t, ch = g.rootC + (g.tipC - g.rootC) * t;
+      if (py > y0 && py < y0 + 0.3 + 2.4 * f.sev * ch && pz > le + 0.3 * ch && pz < le + ch * 3.5) {
+        o.z *= 1 - 0.85 * f.sev; o.x += (Math.random() - 0.5) * f.U * 0.6 * f.sev; o.y += (Math.random() - 0.4) * f.U * 0.9 * f.sev; o.z += (Math.random() - 0.6) * f.U * 0.9 * f.sev;
+      }
+    }
+  }
+  // Where new smoke starts: a general cloud ahead of the plane, plus a focused rake on the part being studied
+  function spawn(i, anywhere) {
+    const sel = PART[S.sel] || {}, g = geo || { b: 11, wingY: 0, tailY: 0, tspan: 3.5 };
+    let x, y, z = anywhere ? -14 + Math.random() * 36 : -16 - Math.random() * 2;
+    const r = Math.random();
+    if (sel.slice && r < (sel.id === 'pressure' ? 0.88 : 0.65)) { // a thin vertical rake, like smoke from a comb of nozzles
+      const tail = sel.slice === 'tail';
+      x = -(tail ? g.tspan * 0.3 : g.b * 0.36) + (Math.random() - 0.5) * 0.25;
+      y = (tail ? g.tailY : g.wingY) + (Math.floor(Math.random() * 15) - 7) * 0.32 + (Math.random() - 0.5) * 0.05;
+    } else if (sel.tips && r < 0.6) {
+      const side = Math.random() < 0.5 ? -1 : 1; x = side * (g.b / 2 + (Math.random() - 0.6) * 1.6); y = g.wingY + (Math.random() - 0.5) * 1.6;
+    } else { x = (Math.random() - 0.5) * (g.b + 5); y = (Math.random() - 0.5) * 7; }
+    pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; age[i] = anywhere ? Math.random() * 3 : 0;
+  }
+  const mInv = new T.Matrix4(), mW = new T.Matrix4(), vb = new T.Vector3(), pb = new T.Vector3();
+  function flow(dt) {
+    flowSetup();
+    rig.updateMatrixWorld(); mW.copy(rig.matrixWorld); mInv.copy(mW).invert();
+    const e = mInv.elements, w = mW.elements, U = FL.U, pr = S.sel === 'pressure' ? 1 : 0.6, g = geo;
+    for (let i = 0; i < N; i++) {
+      const j = i * 3; let x = pos[j], y = pos[j + 1], z = pos[j + 2];
+      // world → plane frame
+      const bx = e[0] * x + e[4] * y + e[8] * z + e[12], by = e[1] * x + e[5] * y + e[9] * z + e[13], bz = e[2] * x + e[6] * y + e[10] * z + e[14];
+      // the tunnel's air flows along world +z; in the plane's frame that's rotated
+      const fx0 = e[8] * U, fy0 = e[9] * U, fz0 = e[10] * U;
+      vel(bx, by, bz, tmp);
+      let vx = tmp.x + fx0, vy = tmp.y + fy0, vz = tmp.z - U + fz0; // swap the body-frame free stream for the tunnel's, seen from the tilted plane
+      // keep smoke out of the wing itself
+      if (Math.abs(bx) < g.b / 2) {
+        const t = Math.abs(bx) / (g.b / 2), le = g.leZ + (g.tipZ - g.wingZ) * t + (g.rootC - (g.rootC + (g.tipC - g.rootC) * t)) / 2, ch = g.rootC + (g.tipC - g.rootC) * t;
+        const dy = by - g.wingY;
+        if (bz > le && bz < le + ch && Math.abs(dy) < 0.2) vy += Math.sign(dy || 1) * U * 0.9;
+      }
+      // back to the world
+      const wx = w[0] * vx + w[4] * vy + w[8] * vz, wy = w[1] * vx + w[5] * vy + w[9] * vz, wz = w[2] * vx + w[6] * vy + w[10] * vz;
+      x += wx * dt; y += wy * dt; z += wz * dt; age[i] += dt;
+      if (z > 26 || z < -22 || Math.abs(x) > 15 || Math.abs(y) > 13 || age[i] > 14) { spawn(i, false); x = pos[j]; y = pos[j + 1]; z = pos[j + 2]; }
+      pos[j] = x; pos[j + 1] = y; pos[j + 2] = z;
+      // a streak: its length shows the speed, its colour the pressure (fast = low = blue, slow = high = red)
+      const sp = Math.sqrt(wx * wx + wy * wy + wz * wz), cp = 1 - (sp / U) * (sp / U), L = 0.07;
+      const k = j * 2;
+      seg[k] = x; seg[k + 1] = y; seg[k + 2] = z; seg[k + 3] = x - wx * L; seg[k + 4] = y - wy * L; seg[k + 5] = z - wz * L;
+      const t = clamp(-cp / (pr === 1 ? 0.12 : 0.3), -1, 1) * Math.min(1, pr * 1.4); // >0 low pressure, <0 high pressure
+      let r, gg, bb;
+      if (t > 0) { r = 0.85 - 0.65 * t; gg = 0.92 - 0.45 * t; bb = 1; } else { r = 1; gg = 0.92 + 0.6 * t; bb = 1 + 0.75 * t; }
+      const fade = Math.min(1, age[i] * 2);
+      col[k] = r * fade; col[k + 1] = gg * fade; col[k + 2] = bb * fade; col[k + 3] = r * 0.25 * fade; col[k + 4] = gg * 0.25 * fade; col[k + 5] = bb * 0.3 * fade;
+    }
+    lines.geometry.attributes.position.needsUpdate = true; lines.geometry.attributes.color.needsUpdate = true;
+  }
+
+  // ---------- Camera: drag to look around, scroll to zoom; picking a part flies the camera to it ----------
+  const view = { t: new T.Vector3(), r: 22, az: -1.15, el: 0.28, goal: null };
+  function focus(p) {
+    const v = p.view || PARTS[0].view, g = geo; let t;
+    const named = { wing: [-g.b * 0.36, g.wingY, g.wingZ], nose: [0, 0, g.noseZ + 0.8], tail: [0, g.tailY + 0.4, g.tailZ], ail: [g.ailX, g.wingY, g.ailZ], gear: [0, -g.R - 0.6, -g.L * 0.15] };
+    t = typeof v.t === 'string' ? named[v.t] : v.t;
+    rig.updateMatrixWorld();
+    view.goal = { t: new T.Vector3(...t).applyMatrix4(rig.matrixWorld), r: v.r, az: v.az, el: v.el };
+  }
+  function updCam(dt) {
+    if (view.goal) {
+      const k = 1 - Math.exp(-dt * 3.5), gl = view.goal;
+      view.t.lerp(gl.t, k); view.r += (gl.r - view.r) * k; view.el += (gl.el - view.el) * k;
+      let da = gl.az - view.az; da = Math.atan2(Math.sin(da), Math.cos(da)); view.az += da * k;
+      if (view.t.distanceTo(gl.t) < 0.01 && Math.abs(gl.r - view.r) < 0.01 && Math.abs(da) < 0.002) view.goal = null;
+    }
+    const ce = Math.cos(view.el);
+    cam.position.set(view.t.x + view.r * ce * Math.sin(view.az), view.t.y + view.r * Math.sin(view.el), view.t.z + view.r * ce * Math.cos(view.az));
+    cam.position.y = Math.max(cam.position.y, -14); cam.lookAt(view.t);
+  }
+
+  // ---------- Pointer: drag the pink arrow to change the part, or drag anywhere else to look around ----------
+  let ptr = null; const ray = new T.Raycaster(), ndc = new T.Vector2();
+  function screenOf(v, el) { const p = v.clone().project(cam); return [(p.x + 1) / 2 * el.clientWidth, (1 - p.y) / 2 * el.clientHeight]; }
+  function onDown(e) {
+    if (!active) return; const el = e.currentTarget, rc = el.getBoundingClientRect();
+    ndc.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+    ray.setFromCamera(ndc, cam);
+    const hit = handle && ray.intersectObjects(hMesh, false).length;
+    const p = PART[S.sel];
+    if (hit && p && p.key && !p.toggle) {
+      // which way (on screen) the arrow points, and how many pixels make a metre
+      const a = handle.position.clone(), dirW = handle.userData.world ? handle.userData.dir.clone() : handle.userData.dir.clone().applyQuaternion(rig.quaternion);
+      const [sx, sy] = screenOf(a, el), [ex, ey] = screenOf(a.clone().add(dirW), el);
+      ptr = { mode: 'part', x: e.clientX, y: e.clientY, dx: ex - sx, dy: ey - sy, v0: getV(p.key) };
+      host.classList.add('dragging');
+    } else if (hit && p && p.toggle) { S.gear = !S.gear; M.setGear(plane, S.gear ? 0 : 1); panel(); return; }
+    else ptr = { mode: 'orbit', x: e.clientX, y: e.clientY };
+    el.setPointerCapture(e.pointerId); view.goal = null;
+  }
+  function onMove(e) {
+    if (!active) return;
+    if (!ptr) { // hover: show a grab cursor over the arrow
+      const el = e.currentTarget, rc = el.getBoundingClientRect(); ndc.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+      ray.setFromCamera(ndc, cam); host.classList.toggle('canGrab', !!(handle && ray.intersectObjects(hMesh, false).length)); return;
+    }
+    const mx = e.clientX - ptr.x, my = e.clientY - ptr.y;
+    if (ptr.mode === 'orbit') { view.az -= mx * 0.008; view.el = clamp(view.el + my * 0.006, -0.5, 1.45); ptr.x = e.clientX; ptr.y = e.clientY; return; }
+    const p = PART[S.sel], d2 = ptr.dx * ptr.dx + ptr.dy * ptr.dy;
+    if (d2 < 4) return;
+    const metres = (mx * ptr.dx + my * ptr.dy) / d2;
+    let v = clamp(ptr.v0 + metres * p.per, p.min, p.max); v = Math.round(v / p.step) * p.step;
+    if (v !== getV(p.key)) { setV(p.key, +v.toFixed(4)); panel(true); }
+  }
+  function onUp() { if (ptr && ptr.mode === 'part') host.classList.remove('dragging'); ptr = null; }
+  function onWheel(e) { if (!active) return; e.preventDefault(); view.r = clamp(view.r * (e.deltaY > 0 ? 1.12 : 0.89), 3, 45); if (view.goal) view.goal.r = view.r; }
+
+  // ---------- Side panels ----------
+  function partsList() {
+    let h = '', grp = '';
+    for (const p of PARTS) { if (p.group && p.group !== grp) { grp = p.group; h += `<h4>${grp}</h4>`; } h += `<button data-tp="${p.id}" aria-pressed="${p.id === S.sel}"><span class="ic" aria-hidden="true">${p.icon}</span>${p.name}</button>`; }
+    els.parts.innerHTML = h + '<button class="tnReset" data-treset>Reset the plane</button>';
+  }
+  function select(id) {
+    S.sel = id; partsList(); placeHandle(); focus(PART[id]); panel();
+    for (let i = 0; i < N; i++) if (Math.random() < 0.7) spawn(i, true); // fresh smoke for the new view
+  }
+  let lastPanel = 0;
+  function panel(quick) {
+    const p = PART[S.sel]; if (!p) return;
+    const ctrl = p.toggle ? `<label class="tnTog"><input type="checkbox" id="tnGear" ${S.gear ? 'checked' : ''}> Gear down</label>`
+      : p.key ? `<label class="tnSl"><span>${p.name}: <b id="tnVal">${p.fmt(getV(p.key))}</b></span><input type="range" id="tnRange" min="${p.min}" max="${p.max}" step="${p.step}" value="${getV(p.key)}"></label>` : '';
+    if (!quick || !els.info.querySelector('#tnRange')) {
+      els.info.innerHTML = `<h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
+        ${p.at ? '<p class="dim tnHint">Drag the pink arrow on the plane, or use the slider. Drag anywhere else to look around; scroll to zoom.</p>' : '<p class="dim tnHint">Drag to look around; scroll to zoom.</p>'}
+        <div class="tnNums" id="tnNums"></div><div class="tnBtns"><button id="tnBump">Give it a bump</button><button id="tnRecenter">Reset view</button></div>`;
+    } else { $q('#tnVal').textContent = p.fmt(getV(p.key)); $q('#tnRange').value = getV(p.key); }
+    nums();
+  }
+  const $q = sel => els.info.querySelector(sel);
+  function nums() {
+    const box = $q('#tnNums'); if (!box || !F.W) return; const p = PART[S.sel];
+    const lw = F.L - F.W, td = F.T - F.D;
+    const extra = {
+      speed: `Stall speed with this load: <b>${Math.round(Math.sqrt(2 * F.W / (F.r * s.S * s.CLmax)) * 3.6)} km/h</b>`,
+      air: `Air density: <b>${F.r.toFixed(3)} kg/m³</b> (${Math.round(100 * F.r / 1.225)} % of sea level)`,
+      pressure: `Lift coefficient: <b>${F.CL.toFixed(2)}</b>. More angle or a curved wing turns more air down.`,
+      thrust: `${s.E.name}: thrust <b>${fmtKN(F.T)}</b> at this speed`,
+      aoa: `Wing angle of attack: <b style="color:${F.aw > P.A_STALL - 2 ? 'var(--bad)' : 'inherit'}">${F.aw.toFixed(1)}°</b> (body ${F.th.toFixed(1)}° + wing angle ${S.b.inc}°) · stalls at ${P.A_STALL}°`,
+      inc: `Body meets the air at <b>${F.th.toFixed(1)}°</b>; the wing at <b>${F.aw.toFixed(1)}°</b>`,
+      span: `Aspect ratio <b>${s.AR.toFixed(1)}</b> · induced drag <b>${fmtKN(F.q * s.S * s.k * F.CL * F.CL)}</b> · wing weighs ${Math.round(s.w.mass)} kg`,
+      chord: `Wing area <b>${s.S.toFixed(1)} m²</b> · aspect ratio ${s.AR.toFixed(1)}`,
+      sweep: `Shock waves start near <b>Mach ${s.Mc.toFixed(2)}</b> · lift is ${Math.round(100 * s.clK)} % of a straight wing's`,
+      ail: `The plane rolled <b>${Math.abs(R.r).toFixed(0)}°</b> ${R.r > 0.5 ? 'right' : R.r < -0.5 ? 'left' : ''} on its stand`,
+      elev: `The nose swung <b>${Math.abs(R.p).toFixed(1)}°</b> ${R.p > 0.2 ? 'up' : R.p < -0.2 ? 'down' : ''} on its stand`,
+      rud: `The nose swung <b>${Math.abs(R.y).toFixed(0)}°</b> ${R.y > 0.5 ? 'right' : R.y < -0.5 ? 'left' : ''}`,
+      nose: `Total drag <b>${fmtKN(F.D)}</b> · drag factor ${s.f.toFixed(3)} m²`,
+      tail: `Tail volume <b>${s.Vh.toFixed(2)}</b> (about 0.55 is enough) · ${s.Vh < 0.45 ? 'twitchy, needs trim drag' : s.Vh > 0.8 ? 'very steady, but heavy' : 'steady'}`,
+      gear: `Gear drag <b>${fmtKN(S.gear ? F.q * s.S * s.gearCD : 0)}</b>`,
+      weight: `Weight <b>${fmtKN(F.W)}</b> (${Math.round(F.W / P.g)} kg, fuel ${Math.round(S.fuel * s.fuelKg / P.FUEL_KG_PER_L)} L)`,
+    }[p.id];
+    box.innerHTML = `<div><i style="background:#5fe08a"></i>Lift <b>${fmtKN(F.L)}</b></div><div><i style="background:#7fd0ff"></i>Weight <b>${fmtKN(F.W)}</b></div>
+      <div><i style="background:#ffd23f"></i>Thrust <b>${fmtKN(F.T)}</b></div><div><i style="background:#ff6b6b"></i>Drag <b>${fmtKN(F.D)}</b></div>
+      <p>${F.stalled ? '<b style="color:var(--bad)">STALLED: the air has broken away from the top of the wing.</b> ' : ''}Lift ${Math.abs(lw) < F.W * 0.03 ? 'balances weight: level flight' : lw > 0 ? 'beats weight: it would <b>climb</b>' : 'is less than weight: it would <b>sink</b>'}.
+      Thrust ${Math.abs(td) < F.W * 0.01 ? 'balances drag: steady speed' : td > 0 ? 'beats drag: it would <b>speed up</b>' : 'is less than drag: it would <b>slow down</b>'}. L/D ${F.D > 1 ? (F.L / F.D).toFixed(1) : '–'}.</p>
+      ${extra ? '<p>' + extra + '</p>' : ''}`;
+  }
+  function wire() {
+    els.parts.addEventListener('click', e => {
+      const b = e.target.closest('[data-tp]'); if (b) return select(b.dataset.tp);
+      if (e.target.closest('[data-treset]')) { S.b = Object.assign({}, BASE); Object.assign(S, { V: 35, h: 0, th: 0.24, alpha: 2, ail: 0, elev: 0, rud: 0, gear: true, fuel: 0.6 }); Object.assign(R, { p: 0, pv: 0, r: 0, rv: 0, y: 0, yv: 0 }); rebuildPlane(); select(S.sel); }
+    });
+    els.info.addEventListener('input', e => {
+      const p = PART[S.sel];
+      if (e.target.id === 'tnRange') { setV(p.key, +e.target.value); $q('#tnVal').textContent = p.fmt(getV(p.key)); }
+      if (e.target.id === 'tnGear') { S.gear = e.target.checked; M.setGear(plane, S.gear ? 0 : 1); }
+    });
+    els.info.addEventListener('click', e => { if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]); });
+  }
+
+  // ---------- Each frame ----------
+  const qT = new T.Quaternion();
+  function frame(dt, t, r) {
+    if (!active) return;
+    dt = Math.min(dt, 0.05);
+    physics(dt);
+    // attitude: the stand sets the angle of attack; the plane swings a little around it
+    rig.rotation.set((S.alpha + R.p) * D2R, -R.y * D2R, -R.r * D2R);
+    rig.updateMatrixWorld();
+    // the stand reaches up from the floor to the plane's belly
+    const belly = new T.Vector3(0, -geo.R, geo.wingZ).applyMatrix4(rig.matrixWorld);
+    sting.position.set(belly.x, (belly.y - 14.7) / 2, belly.z); sting.scale.y = Math.max(0.1, belly.y + 14.7);
+    // control surfaces and propeller
+    const c = plane.userData.ctl;
+    if (c) { for (const a of c.ail) a.h.rotation.x = -a.side * S.ail * 0.35; for (const e of c.elev) e.rotation.x = -S.elev * 0.35; if (c.rud) c.rud.rotation.y = S.rud * 0.35; }
+    for (const p of plane.userData.spinners || []) p.rotation.z = t * (8 + 50 * S.th);
+    for (const fl of plane.userData.flames || []) { fl.visible = S.th > 0.05; fl.scale.setScalar(0.4 + S.th); }
+    fan.rotation.z -= dt * (0.8 + S.V * 0.06);
+    flow(dt);
+    // force arrows from the centre of the wing, sized against the weight
+    const cg = new T.Vector3(0, geo.wingY, geo.wingZ).applyMatrix4(rig.matrixWorld), sz = v => clamp(3.2 * v / F.W, 0.3, 8);
+    const upB = new T.Vector3(0, 1, 0).applyQuaternion(rig.quaternion); upB.z = 0; if (upB.lengthSq() < 1e-4) upB.set(0, 1, 0); upB.normalize();
+    const fwd = new T.Vector3(0, 0, -1).applyQuaternion(rig.quaternion);
+    const show = S.sel !== 'pressure';
+    pointArrow(arrows.L, cg, upB, sz(Math.max(0, F.L))); pointArrow(arrows.W, cg, new T.Vector3(0, -1, 0), sz(F.W));
+    const nose = new T.Vector3(0, 0, geo.noseZ - 0.3).applyMatrix4(rig.matrixWorld), tailP = new T.Vector3(0, 0, geo.L / 2).applyMatrix4(rig.matrixWorld);
+    pointArrow(arrows.T, nose, fwd, sz(F.T)); pointArrow(arrows.D, tailP, new T.Vector3(0, 0, 1), sz(F.D));
+    for (const k of ['L', 'W', 'T', 'D']) {
+      const a = arrows[k], lb = labels[k]; a.visible = lb.visible = show;
+      const tip = new T.Vector3(0, a.userData.len + 0.5, 0).applyQuaternion(a.quaternion).add(a.position);
+      lb.position.copy(tip); lb.userData.setText({ L: 'Lift ', W: 'Weight ', T: 'Thrust ', D: 'Drag ' }[k] + fmtKN(F[k]));
+    }
+    labels.lo.visible = labels.hi.visible = S.sel === 'pressure' || S.sel === 'aoa' || S.sel === 'inc';
+    updateHandle();
+    updCam(dt);
+    if (t - lastPanel > 0.25) { lastPanel = t; nums(); }
+    r.render(sc, cam);
+  }
+
+  return {
+    mount(h) {
+      host = h; const r = deps.renderer();
+      if (r.domElement.parentNode !== h) h.prepend(r.domElement);
+      if (!built) {
+        build(); partsList(); wire();
+        const el = r.domElement;
+        el.addEventListener('pointerdown', onDown); el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
+        el.addEventListener('wheel', onWheel, { passive: false });
+        select('forces'); view.goal = null; Object.assign(view, { r: 22, az: -1.15, el: 0.28 }); view.t.set(0, 0, 0);
+      }
+      active = true; panel();
+    },
+    unmount() { active = false; ptr = null; },
+    frame(dt, t) { if (!active || !host) return; const asp = deps.sizeTo(host); cam.aspect = asp; cam.updateProjectionMatrix(); frame(dt, t, deps.renderer()); },
+    get state() { return S; }, get forces() { return F; }, get geo() { return geo; }, select,
+    handleScreen() { if (!handle) return null; const el = deps.renderer().domElement, r = el.getBoundingClientRect(), [x, y] = screenOf(handle.position, el); return [r.left + x, r.top + y]; },
+    probe(x, y, z) { flowSetup(); const o = { x: 0, y: 0, z: 0 }; vel(x, y, z, o); return o; }, // airflow at a point (plane frame), for checks
+  };
+};

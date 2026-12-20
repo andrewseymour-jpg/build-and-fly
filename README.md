@@ -98,6 +98,19 @@ How it behaves:
 - **Flight screen**: the radar and an instrument panel (airspeed, thrust, artificial horizon with heading, altitude, climb, fuel) are always shown. Pause (Esc), then "Show on screen", toggles mission info, radar, flight details (angle of attack, km per litre), the forces diagram, the on-screen buttons and the keyboard guide. By default the guide fades 12 s after take-off. These choices are saved per browser.
 - When you change files, bump the `?v=` tag on the script links in index.html so browsers load the new versions.
 
+## Wind tunnel
+
+The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m wing with a 1.4 m chord, the Trainer body and the Flat-Four engine.
+- **What students see**: smoke streaks show the airflow. Faster streaks are longer, and colour shows pressure: blue is fast air at low pressure, red is slowed air at high pressure. The four forces are drawn as arrows with their values.
+- **Parts on the left**:
+  - Forces and air: four forces, airspeed, air density (altitude), low and high pressure, thrust
+  - Wing: angle of attack, wing angle, span, chord, sweep
+  - Controls: ailerons, elevator, rudder
+  - Body: nose, tail size, landing gear, weight
+- **Picking a part** flies the camera to it and adds a pink arrow on the plane. Students drag the arrow (or use the slider) and the plane responds: it swings on its stand, the smoke and arrows change, and the panel explains what happened and whether the plane would climb, sink, speed up or slow down. "Give it a bump" shows how the tail steadies the plane.
+- **The flow** is a simple vortex model of the wing and tail (horseshoe vortices), with the fuselage pushing air aside, the propeller's wash and stall turbulence. The forces use the same physics as the flights.
+- **Mouse look**: drag anywhere to look around and scroll to zoom. The same works in flight: drag the view to swing the camera around your plane, and it drifts back behind after a moment. Double-click resets it.
+
 ## Hosting
 
 Any static host works: GitHub Pages, Netlify or Cloudflare Pages. Upload the folder as is. `index.html` loads Three.js from cdnjs, and supabase-js and CesiumJS from jsDelivr, so school filters must allow those CDNs (plus `*.cesium.com` and Bing's `*.virtualearth.net` for satellite imagery).
