@@ -108,7 +108,14 @@ globalThis.makeTunnel = function (deps) {
   // ---------- Scene ----------
   let sc, cam, rig, plane, sting, fan, parts, handleG, hMesh = [], arrows = {}, labels = {}, fx = {};
   const N = 2200, pos = new Float32Array(N * 3), age = new Float32Array(N), seg = new Float32Array(N * 6), col = new Float32Array(N * 6);
-  let lines;
+  // smoke trails: each puff remembers where it has been (H points), drawn as a ribbon that keeps the colour it had there
+  const H = 10, NT = 1300, hist = new Float32Array(N * H * 3), hpr = new Float32Array(N * H), hn = new Uint8Array(N), isRake = new Uint8Array(N), tb = new Float32Array(N);
+  const rib = new Float32Array(N * H * 2 * 3), ribC = new Float32Array(N * H * 2 * 4);
+  let lines, ribbons, rake, pmap, recAcc = 0, pmT = 0;
+  const TRAILS_KEY = 'ept-tn-trails';
+  let trails = (() => { try { return localStorage.getItem(TRAILS_KEY) !== 'off'; } catch (e) { return true; } })();
+  // pressure → colour: t > 0 low pressure (fast air, blue), t < 0 high pressure (slowed air, red)
+  const pcol = (t, o, k) => { if (t > 0) { o[k] = 0.85 - 0.7 * t; o[k + 1] = 0.92 - 0.5 * t; o[k + 2] = 1; } else { o[k] = 1; o[k + 1] = 0.92 + 0.62 * t; o[k + 2] = 0.92 + 0.72 * t; } };
   function build() {
     sc = new T.Scene(); sc.background = new T.Color(0x0e2230); sc.fog = new T.Fog(0x0e2230, 50, 120);
     sc.add(new T.HemisphereLight(0xdff3ff, 0x30404a, 0.85));
@@ -133,6 +140,23 @@ globalThis.makeTunnel = function (deps) {
     g.setAttribute('position', new T.BufferAttribute(seg, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3));
     lines = new T.LineSegments(g, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }));
     lines.frustumCulled = false; sc.add(lines);
+    const rg = new T.BufferGeometry(), idx = new Uint16Array(N * (H - 1) * 6);
+    for (let i = 0, q = 0; i < N; i++) for (let k = 0; k < H - 1; k++) { const a = (i * H + k) * 2; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], q); q += 6; }
+    rg.setIndex(new T.BufferAttribute(idx, 1));
+    rg.setAttribute('position', new T.BufferAttribute(rib, 3)); rg.setAttribute('color', new T.BufferAttribute(ribC, 4));
+    const rm = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }); rm.vertexAlpha = true;
+    ribbons = new T.Mesh(rg, rm); ribbons.frustumCulled = false; sc.add(ribbons);
+    // the smoke rake: a comb of nozzles that puts a sheet of smoke across one slice of the wing (or tail)
+    rake = new T.Group(); const rkM = M.mat(0x9aa6b0), nzM = new T.MeshBasicMaterial({ color: 0xe8f4ff });
+    rake.add(new T.Mesh(new T.BoxGeometry(0.1, 1, 0.1), rkM)); rake.children[0].name = 'bar';
+    for (let k = -7; k <= 7; k++) { const n = new T.Mesh(new T.BoxGeometry(0.16, 0.06, 0.22), nzM); n.position.y = k * 0.32; n.position.z = 0.1; rake.add(n); }
+    rake.add(new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 1, 5), rkM)); rake.children[16].name = 'stand';
+    labels.rake = M.label('smoke rake', '#0b2533', '#e8f4ffe6'); labels.rake.scale.multiplyScalar(0.6); rake.add(labels.rake);
+    sc.add(rake);
+    // pressure map: a see-through coloured slice through the wing, blue where the air is fast (low pressure), red where it is slowed (high)
+    const pg = new T.PlaneGeometry(1, 1, PMX, PMY); pg.setAttribute('color', new T.BufferAttribute(new Float32Array((PMX + 1) * (PMY + 1) * 4), 4));
+    const pmM = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }); pmM.vertexAlpha = true;
+    pmap = new T.Mesh(pg, pmM); pmap.frustumCulled = false; pmap.renderOrder = -1; rig.add(pmap);
     for (let i = 0; i < N; i++) spawn(i, true);
     // force arrows and their labels
     for (const [k, c] of [['L', 0x5fe08a], ['W', 0x7fd0ff], ['T', 0xffd23f], ['D', 0xff6b6b]]) { arrows[k] = arrow(c, 1); sc.add(arrows[k]); labels[k] = M.label(' ', '#0b2533', '#' + c.toString(16).padStart(6, '0') + 'e6'); sc.add(labels[k]); }
@@ -158,7 +182,7 @@ globalThis.makeTunnel = function (deps) {
     M.setGear(plane, S.gear ? 0 : 1);
     if (!labels.lo.parent) { rig.add(labels.lo); rig.add(labels.hi); }
     labels.lo.position.set(-geo.b * 0.36, geo.wingY + 1.6, geo.wingZ); labels.hi.position.set(-geo.b * 0.36, geo.wingY - 1.5, geo.wingZ);
-    placeHandle();
+    placeHandle(); if (rake) placeRake();
   }
 
   // ---------- The drag arrow for the selected part ----------
@@ -208,7 +232,7 @@ globalThis.makeTunnel = function (deps) {
   function bump() { R.pv += 22; R.rv += 10; }
 
   // ---------- Airflow ----------
-  const tmp = { x: 0, y: 0, z: 0 };
+  const tmp = { x: 0, y: 0, z: 0 }, PMX = 56, PMY = 28;
   // Velocity induced at p by a straight vortex segment a→b of strength G (with a soft core so nothing blows up)
   function vseg(px, py, pz, ax, ay, az, bx, by, bz, G, rc, o) {
     const r1x = px - ax, r1y = py - ay, r1z = pz - az, r2x = px - bx, r2y = py - by, r2z = pz - bz;
@@ -233,9 +257,9 @@ globalThis.makeTunnel = function (deps) {
       jet: s.E.kind === 'jet' ? clamp(F.T / Math.max(200, F.q * 0.4), 0, 3) * S.th : 0 };
   }
   // velocity in the plane's frame (nose −z): free stream along +z
-  function vel(px, py, pz, o) {
+  function vel(px, py, pz, o, calm) {
     const f = FL, g = f.g;
-    o.x = 0; o.y = 0; o.z = f.U;
+    o.x = 0; o.y = 0; o.z = f.U; o.turb = 0;
     const y0 = g.wingY, x2 = g.b / 2;
     // left half: far → left tip → root → far; right half: far → root → right tip → far
     vseg(px, py, pz, -x2, y0, g.qTip + f.far, -x2, y0, g.qTip, f.GLl, f.rc, o);
@@ -261,10 +285,10 @@ globalThis.makeTunnel = function (deps) {
     }
     if (f.jet > 0 && pz > g.L / 2 - 0.3 && pz < g.L / 2 + 14 && Math.hypot(px, py) < 0.4 + 0.05 * (pz - g.L / 2)) o.z += f.jet * f.U * (1 - (pz - g.L / 2) / 14);
     // stall: past the critical angle the flow breaks away from the top of the wing into churning swirls
-    if (f.sev > 0 && Math.abs(px) < x2 * 0.95) {
+    if (f.sev > 0 && Math.abs(px) < x2 * 0.95 && !calm) {
       const t = Math.abs(px) / x2, le = g.leZ + (g.qTip - g.qRoot) * t, ch = g.rootC + (g.tipC - g.rootC) * t;
       if (py > y0 && py < y0 + 0.3 + 2.4 * f.sev * ch && pz > le + 0.3 * ch && pz < le + ch * 3.5) {
-        o.z *= 1 - 0.85 * f.sev; o.x += (Math.random() - 0.5) * f.U * 0.6 * f.sev; o.y += (Math.random() - 0.4) * f.U * 0.9 * f.sev; o.z += (Math.random() - 0.6) * f.U * 0.9 * f.sev;
+        o.turb = f.sev; o.z *= 1 - 0.85 * f.sev; o.x += (Math.random() - 0.5) * f.U * 0.6 * f.sev; o.y += (Math.random() - 0.4) * f.U * 0.9 * f.sev; o.z += (Math.random() - 0.6) * f.U * 0.9 * f.sev;
       }
     }
   }
@@ -274,26 +298,77 @@ globalThis.makeTunnel = function (deps) {
     let x, y, z = anywhere ? -14 + Math.random() * 36 : -16 - Math.random() * 2;
     const r = Math.random();
     if (sel.slice && r < (sel.id === 'pressure' ? 0.88 : 0.65)) { // a thin vertical rake, like smoke from a comb of nozzles
-      const tail = sel.slice === 'tail';
-      x = -(tail ? g.tspan * 0.3 : g.b * 0.36) + (Math.random() - 0.5) * 0.25;
-      y = (tail ? g.tailY : g.wingY) + (Math.floor(Math.random() * 15) - 7) * 0.32 + (Math.random() - 0.5) * 0.05;
+      const k = rakeAt(sel, g);
+      x = k.x + (Math.random() - 0.5) * 0.12;
+      y = k.y + (Math.floor(Math.random() * 15) - 7) * 0.32 + (Math.random() - 0.5) * 0.04;
+      z = anywhere ? k.z + Math.random() * (24 - k.z) : k.z + 0.15;
+      isRake[i] = 1;
     } else if (sel.tips && r < 0.6) {
       const side = Math.random() < 0.5 ? -1 : 1; x = side * (g.b / 2 + (Math.random() - 0.6) * 1.6); y = g.wingY + (Math.random() - 0.5) * 1.6;
     } else { x = (Math.random() - 0.5) * (g.b + 5); y = (Math.random() - 0.5) * 7; }
+    if (!(sel.slice && r < (sel.id === 'pressure' ? 0.88 : 0.65))) isRake[i] = 0;
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; age[i] = anywhere ? Math.random() * 3 : 0;
+    for (let k = 0, b = i * H * 3; k < H; k++) { hist[b + k * 3] = x; hist[b + k * 3 + 1] = y; hist[b + k * 3 + 2] = z; hpr[i * H + k] = 0; }
+    hn[i] = 1; tb[i] = 0;
   }
-  const mInv = new T.Matrix4(), mW = new T.Matrix4(), vb = new T.Vector3(), pb = new T.Vector3();
+  // where the rake stands: in front of one slice of the left wing (72 % of the way out), or of the tailplane
+  function rakeAt(sel, g) {
+    const tail = sel.slice === 'tail';
+    return tail ? { x: -g.tspan * 0.3, y: g.tailY, z: g.tailZ - g.tc / 2 - 2.6 } : { x: -g.b * 0.36, y: g.wingY, z: g.noseZ - 1.6 };
+  }
+  // the section of wing (or tail) the rake points at, in the plane's frame: leading edge and chord
+  function sectionAt(sel, g) {
+    if (sel.slice === 'tail') return { x: -g.tspan * 0.3, y: g.tailY, le: g.tailZ - g.tc / 2, ch: g.tc };
+    const x = -g.b * 0.36, t = Math.abs(x) / (g.b / 2), ch = g.rootC + (g.tipC - g.rootC) * t;
+    return { x, y: g.wingY, le: g.leZ + (g.tipZ - g.wingZ) * t + (g.rootC - ch) / 2, ch };
+  }
+  function placeRake() {
+    const sel = PART[S.sel] || {}; rake.visible = sel.slice === true; // the tail's rake would stand in front of the camera, so only its smoke shows
+    pmap.visible = !!sel.slice;
+    if (!sel.slice || !geo) return;
+    const k = rakeAt(sel, geo), top = k.y + 7 * 0.32 + 0.2;
+    rake.position.set(k.x, 0, k.z);
+    const bar = rake.children[0]; bar.scale.y = 15 * 0.32 + 0.3; bar.position.y = k.y;
+    for (let j = 1; j <= 15; j++) rake.children[j].position.y = k.y + (j - 8) * 0.32;
+    const st = rake.children[16]; st.scale.y = Math.max(0.1, k.y - 15 * 0.16 + 14.7); st.position.y = (k.y - 15 * 0.16 - 14.7) / 2;
+    labels.rake.position.set(0, top + 0.45, 0);
+    pmT = 0;
+  }
+  // colour the pressure slice: computed from the same flow as the smoke, a few times a second
+  function pressureMap(dt) {
+    if (!pmap.visible) return;
+    if ((pmT -= dt) > 0) return; pmT = 0.12;
+    const sel = PART[S.sel], g = geo, c = sectionAt(sel, g), U = FL.U, tail = sel.slice === 'tail';
+    const z0 = c.le - (tail ? 1.6 : 2.2), z1 = c.le + c.ch + (tail ? 2.4 : 3.4), h = tail ? 1.5 : 2.2;
+    const P = pmap.geometry.attributes.position, C = pmap.geometry.attributes.color, pa = P.array, ca = C.array, div = S.sel === 'pressure' ? 0.16 : 0.22;
+    let v = 0;
+    for (let iy = 0; iy <= PMY; iy++) for (let ix = 0; ix <= PMX; ix++, v++) {
+      const z = z0 + (z1 - z0) * ix / PMX, y = c.y + h * (1 - 2 * iy / PMY);
+      pa[v * 3] = c.x; pa[v * 3 + 1] = y; pa[v * 3 + 2] = z;
+      vel(c.x, y, z, tmp, true);
+      const sp2 = (tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z) / (U * U), t = clamp((sp2 - 1) / div, -1, 1);
+      pcol(t, ca, v * 4);
+      const inside = z > c.le && z < c.le + c.ch && Math.abs(y - c.y) < 0.09;
+      const edge = Math.min(1, ix / 6, (PMX - ix) / 6, iy / 4, (PMY - iy) / 4); // soft edges
+      ca[v * 4 + 3] = inside ? 0 : Math.pow(Math.abs(t), 0.75) * 0.62 * edge;
+    }
+    P.needsUpdate = true; C.needsUpdate = true;
+  }
+  const cc = [0, 0, 0], mInv = new T.Matrix4(), mW = new T.Matrix4(), vb = new T.Vector3(), pb = new T.Vector3();
   function flow(dt) {
     flowSetup();
     rig.updateMatrixWorld(); mW.copy(rig.matrixWorld); mInv.copy(mW).invert();
     const e = mInv.elements, w = mW.elements, U = FL.U, pr = S.sel === 'pressure' ? 1 : 0.6, g = geo;
-    for (let i = 0; i < N; i++) {
+    recAcc += dt; const rec = recAcc >= 0.05; if (rec) recAcc = Math.min(recAcc - 0.05, 0.05);
+    const n = trails ? NT : N;
+    for (let i = 0; i < n; i++) {
       const j = i * 3; let x = pos[j], y = pos[j + 1], z = pos[j + 2];
       // world → plane frame
       const bx = e[0] * x + e[4] * y + e[8] * z + e[12], by = e[1] * x + e[5] * y + e[9] * z + e[13], bz = e[2] * x + e[6] * y + e[10] * z + e[14];
       // the tunnel's air flows along world +z; in the plane's frame that's rotated
       const fx0 = e[8] * U, fy0 = e[9] * U, fz0 = e[10] * U;
       vel(bx, by, bz, tmp);
+      const turb = tb[i] = Math.max(tmp.turb, tb[i] - dt * 1.2); // stays churned for a moment after leaving the wing
       let vx = tmp.x + fx0, vy = tmp.y + fy0, vz = tmp.z - U + fz0; // swap the body-frame free stream for the tunnel's, seen from the tilted plane
       // keep smoke out of the wing itself
       if (Math.abs(bx) < g.b / 2) {
@@ -310,13 +385,38 @@ globalThis.makeTunnel = function (deps) {
       const sp = Math.sqrt(wx * wx + wy * wy + wz * wz), cp = 1 - (sp / U) * (sp / U), L = 0.07;
       const k = j * 2;
       seg[k] = x; seg[k + 1] = y; seg[k + 2] = z; seg[k + 3] = x - wx * L; seg[k + 4] = y - wy * L; seg[k + 5] = z - wz * L;
-      const t = clamp(-cp / (pr === 1 ? 0.12 : 0.3), -1, 1) * Math.min(1, pr * 1.4); // >0 low pressure, <0 high pressure
-      let r, gg, bb;
-      if (t > 0) { r = 0.85 - 0.65 * t; gg = 0.92 - 0.45 * t; bb = 1; } else { r = 1; gg = 0.92 + 0.6 * t; bb = 1 + 0.75 * t; }
+      const t = clamp(-cp / (pr === 1 ? 0.12 : 0.2), -1, 1) * (1 - turb); // >0 low pressure, <0 high pressure; churning stalled air shows white
+      // the trail: the newest point follows the puff; every 0.05 s the trail gains a point
+      const hb = i * H;
+      if (rec) { for (let q = H - 1; q > 0; q--) { const a = (hb + q) * 3, b = a - 3; hist[a] = hist[b]; hist[a + 1] = hist[b + 1]; hist[a + 2] = hist[b + 2]; hpr[hb + q] = hpr[hb + q - 1]; } if (hn[i] < H) hn[i]++; }
+      hist[hb * 3] = x; hist[hb * 3 + 1] = y; hist[hb * 3 + 2] = z; hpr[hb] = t;
+      if (trails) continue;
+      pcol(t, cc, 0);
       const fade = Math.min(1, age[i] * 2);
-      col[k] = r * fade; col[k + 1] = gg * fade; col[k + 2] = bb * fade; col[k + 3] = r * 0.25 * fade; col[k + 4] = gg * 0.25 * fade; col[k + 5] = bb * 0.3 * fade;
+      col[k] = cc[0] * fade; col[k + 1] = cc[1] * fade; col[k + 2] = cc[2] * fade; col[k + 3] = cc[0] * 0.25 * fade; col[k + 4] = cc[1] * 0.25 * fade; col[k + 5] = cc[2] * 0.3 * fade;
     }
-    lines.geometry.attributes.position.needsUpdate = true; lines.geometry.attributes.color.needsUpdate = true;
+    lines.visible = !trails; ribbons.visible = trails;
+    if (!trails) { lines.geometry.attributes.position.needsUpdate = true; lines.geometry.attributes.color.needsUpdate = true; return; }
+    // ribbons face the camera; wider when the camera is further away so they stay easy to see
+    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, w0 = 0.01 + 0.0021 * view.r, anyRake = !!(PART[S.sel] || {}).slice;
+    ribbons.geometry.setDrawRange(0, NT * (H - 1) * 6);
+    for (let i = 0; i < NT; i++) {
+      const hb = i * H, n = hn[i], fade = Math.min(1, age[i] * 2.5) * (isRake[i] ? 0.95 : anyRake ? 0.3 : 0.6), wr = isRake[i] ? 0.8 : 1;
+      for (let k = 0; k < H; k++) {
+        const kk = Math.min(k, n - 1), a = (hb + kk) * 3, pa = (hb + Math.max(kk - 1, 0)) * 3, na = (hb + Math.min(kk + 1, n - 1)) * 3;
+        const px = hist[a], py = hist[a + 1], pz = hist[a + 2];
+        let tx = hist[pa] - hist[na], ty = hist[pa + 1] - hist[na + 1], tz = hist[pa + 2] - hist[na + 2];
+        if (tx * tx + ty * ty + tz * tz < 1e-8) { tx = 0; ty = 0; tz = 1; }
+        const vx = cx - px, vy = cy - py, vz = cz - pz;
+        let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+        const w = w0 * wr * (1 - 0.4 * k / (H - 1)) / (Math.sqrt(sx * sx + sy * sy + sz * sz) || 1); sx *= w; sy *= w; sz *= w;
+        const o = (hb + k) * 6; rib[o] = px + sx; rib[o + 1] = py + sy; rib[o + 2] = pz + sz; rib[o + 3] = px - sx; rib[o + 4] = py - sy; rib[o + 5] = pz - sz;
+        const c = (hb + k) * 8; pcol(hpr[hb + kk], ribC, c);
+        ribC[c + 3] = k < n ? fade * (1 - k / (H - 1)) ** 0.7 : 0;
+        ribC[c + 4] = ribC[c]; ribC[c + 5] = ribC[c + 1]; ribC[c + 6] = ribC[c + 2]; ribC[c + 7] = ribC[c + 3];
+      }
+    }
+    ribbons.geometry.attributes.position.needsUpdate = true; ribbons.geometry.attributes.color.needsUpdate = true;
   }
 
   // ---------- Camera: drag to look around, scroll to zoom; picking a part flies the camera to it ----------
@@ -383,7 +483,7 @@ globalThis.makeTunnel = function (deps) {
     els.parts.innerHTML = h + '<button class="tnReset" data-treset>Reset the plane</button>';
   }
   function select(id) {
-    S.sel = id; partsList(); placeHandle(); focus(PART[id]); panel();
+    S.sel = id; partsList(); placeHandle(); placeRake(); focus(PART[id]); panel();
     for (let i = 0; i < N; i++) if (Math.random() < 0.7) spawn(i, true); // fresh smoke for the new view
   }
   let lastPanel = 0;
@@ -393,6 +493,7 @@ globalThis.makeTunnel = function (deps) {
       : p.key ? `<label class="tnSl"><span>${p.name}: <b id="tnVal">${p.fmt(getV(p.key))}</b></span><input type="range" id="tnRange" min="${p.min}" max="${p.max}" step="${p.step}" value="${getV(p.key)}"></label>` : '';
     if (!quick || !els.info.querySelector('#tnRange')) {
       els.info.innerHTML = `<h3>${p.icon} ${p.name}</h3><p>${p.text}</p>${ctrl}
+        ${p.slice ? `<p class="tnRake">The sheet of smoke comes from a <b>smoke rake</b>, a comb of nozzles aimed at one slice of the ${p.slice === 'tail' ? 'tail' : 'wing'}. The coloured cloud around that slice is a <b>pressure map</b>: <span style="color:#7aa2ff">blue</span> is fast air at low pressure, <span style="color:#ff7a6a">red</span> is slowed air at high pressure.</p>` : ''}
         ${p.at ? '<p class="dim tnHint">Drag the pink arrow on the plane, or use the slider. Drag anywhere else to look around; scroll to zoom.</p>' : '<p class="dim tnHint">Drag to look around; scroll to zoom.</p>'}
         <div class="tnNums" id="tnNums"></div><div class="tnBtns"><button id="tnBump">Give it a bump</button><button id="tnRecenter">Reset view</button></div>`;
     } else { $q('#tnVal').textContent = p.fmt(getV(p.key)); $q('#tnRange').value = getV(p.key); }
@@ -436,13 +537,17 @@ globalThis.makeTunnel = function (deps) {
       if (e.target.id === 'tnRange') { setV(p.key, +e.target.value); $q('#tnVal').textContent = p.fmt(getV(p.key)); }
       if (e.target.id === 'tnGear') { S.gear = e.target.checked; M.setGear(plane, S.gear ? 0 : 1); }
     });
+    const tg = document.getElementById('tnTrails');
+    if (tg) { tg.checked = trails; tg.addEventListener('change', () => { trails = tg.checked; try { localStorage.setItem(TRAILS_KEY, trails ? 'on' : 'off'); } catch (e) {} }); }
     els.info.addEventListener('click', e => { if (e.target.id === 'tnBump') bump(); if (e.target.id === 'tnRecenter') focus(PART[S.sel]); });
   }
 
   // ---------- Each frame ----------
-  const qT = new T.Quaternion();
+  const qT = new T.Quaternion(); let slow = 0;
   function frame(dt, t, r) {
     if (!active) return;
+    // safety net for slow computers: if smoke trails keep the frame rate under about 24 fps, fall back to thin streaks
+    if (trails && dt > 0) { slow = slow * 0.97 + (dt > 1 / 24 ? 0.03 : 0); if (slow > 0.8 && t > 6) { trails = false; slow = 0; const tg = document.getElementById('tnTrails'); if (tg) { tg.checked = false; tg.parentNode.title = 'Turned off because this computer was running slowly. Tick to turn back on.'; } } }
     dt = Math.min(dt, 0.05);
     physics(dt);
     // attitude: the stand sets the angle of attack; the plane swings a little around it
@@ -457,7 +562,7 @@ globalThis.makeTunnel = function (deps) {
     for (const p of plane.userData.spinners || []) p.rotation.z = t * (8 + 50 * S.th);
     for (const fl of plane.userData.flames || []) { fl.visible = S.th > 0.05; fl.scale.setScalar(0.4 + S.th); }
     fan.rotation.z -= dt * (0.8 + S.V * 0.06);
-    flow(dt);
+    flow(dt); pressureMap(dt);
     // force arrows from the centre of the wing, sized against the weight
     const cg = new T.Vector3(0, geo.wingY, geo.wingZ).applyMatrix4(rig.matrixWorld), sz = v => clamp(3.2 * v / F.W, 0.3, 8);
     const upB = new T.Vector3(0, 1, 0).applyQuaternion(rig.quaternion); upB.z = 0; if (upB.lengthSq() < 1e-4) upB.set(0, 1, 0); upB.normalize();
