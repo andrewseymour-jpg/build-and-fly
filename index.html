@@ -170,6 +170,8 @@ body:has(#fly.on) #guide{display:none}
 .pf{width:100%;background:var(--deep);border-radius:12px;padding:8px}
 .spRows{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;font-size:14.5px}.spRows div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ffffff14;padding:3px 0}.spRows span{color:var(--dim)}
 @media (max-width:640px){.spGrid{grid-template-columns:1fr}.spRows{grid-template-columns:1fr}}
+#tpBox h4{margin:14px 0 6px}.tpRow{display:flex;flex-wrap:wrap;gap:6px}.tpRow button{min-height:0;padding:7px 12px;font-size:14.5px}.tpRow button[aria-pressed=true]{background:var(--sun);color:#1b1b1b}
+.pmTest{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px dashed #ffffff40;padding-top:8px}.pmTest button{min-height:0;padding:6px 10px;font-size:14px}
 #rankNotes{position:fixed;right:12px;top:76px;z-index:80;display:grid;gap:6px;width:260px;pointer-events:none}
 #rankNotes.inflight{top:auto;bottom:auto;top:min(300px,40vh);right:12px;width:212px}
 #rankNotes .rn{display:flex;gap:8px;align-items:center;background:#0b2533ee;border:2px solid var(--sun);border-radius:10px;padding:6px 10px;box-shadow:0 6px 18px #0006;animation:rnIn .35s ease-out;transition:opacity .6s,transform .6s}
@@ -472,6 +474,7 @@ details.whyF .tip{margin-top:6px}
     <button class="go" id="pmResume">Resume flight</button>
     <button id="pmRestart">Restart this mission</button>
     <button id="pmHangar">Quit to the hangar</button>
+    <div id="pmTest"></div>
     <div class="pmShow"><b>Show on screen</b>
       <label><input type="checkbox" data-hud="info"> Mission info (top left)</label>
       <label><input type="checkbox" data-hud="radar"> Radar</label>
@@ -537,6 +540,7 @@ details.whyF .tip{margin-top:6px}
   <p class="dim sgPriv" id="sgPriv">Your teacher sees your answers, flights and wind tunnel work to assess your learning. Only your first name is stored: no email.</p>
 </div></div>
 
+<div class="overlay" id="tp" role="dialog" aria-modal="true" aria-label="Teacher test panel"><div class="dialog spDlg" id="tpBox"></div></div>
 <div class="overlay" id="spec" role="dialog" aria-modal="true" aria-label="Plane specs"><div class="dialog spDlg" id="specBox"></div></div>
 <div class="overlay" id="brief" role="dialog" aria-modal="true"><div class="dialog brDlg" id="brBox"></div></div>
 <div class="overlay" id="debrief"><div class="dialog" id="dbBox"></div></div>
@@ -552,6 +556,7 @@ details.whyF .tip{margin-top:6px}
 <script src="js/models.js?v=2026-12-20u"></script>
 <script src="js/sound.js?v=2026-12-20u"></script>
 <script src="js/tunnel.js?v=2026-12-20u"></script>
+<script src="js/testpanel.js?v=2026-12-20u"></script>
 <script src="js/main.js?v=2026-12-20u"></script>
 </body>
 </html>

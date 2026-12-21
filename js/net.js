@@ -57,6 +57,8 @@ function supabaseNet() {
     // ---- signing in ----
     async classNames(code) { const r = await rpc('bf_class_names', { p_code: code }); if (!r) throw new Error('No class has that code. Check it with your teacher.'); return r; },
     async studentLogin(code, name, pin, remember) { return signedIn(await rpc('bf_student_login', { p_code: code, p_name: name, p_pin: pin }), remember); },
+    // the test panel: check a teacher password without signing in as the teacher (the trial session is closed at once)
+    async teacherCheck(code, pw) { const r = await rpc('bf_teacher_login', { p_code: code, p_password: pw }); if (r && r.token) { try { await rpc('bf_sign_out', { p_token: r.token }); } catch (e) { } return true; } return false; },
     async teacherLogin(code, pw, remember) { return signedIn(await rpc('bf_teacher_login', { p_code: code, p_password: pw }), remember); },
     async createClass(title, pw) { return signedIn(await rpc('bf_create_class', { p_title: title, p_password: pw }), true); },
     async signOut() { const t = token; token = null; forget(); if (t) { try { await rpc('bf_sign_out', { p_token: t }); } catch (e) { } } },

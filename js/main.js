@@ -85,13 +85,14 @@ HOPS.forEach(h => h.hop = true);
 const Q_BASE = 12, Q_PER_FLIGHT = 8, Q_PER_DAY = 5, LONG_NEEDS_HOPS = 2;
 const paced = () => !DEMO && !(CLS && CLS.pace === 'open');
 const qUsed = () => Object.values(G.qs || {}).reduce((a, r) => a + (r.n || 0), 0);
-const qAllow = () => Q_BASE + Q_PER_FLIGHT * (G.done || []).length + Q_PER_DAY * Math.max(0, (G.days || []).length - 1);
+const qAllow = () => Q_BASE + (G.qBonus || 0) + Q_PER_FLIGHT * (G.done || []).length + Q_PER_DAY * Math.max(0, (G.days || []).length - 1);
 const qLeft = () => paced() ? Math.max(0, qAllow() - qUsed()) : Infinity;
 function noteDay() { const d = localDate(); G.days = G.days || []; if (!G.days.includes(d)) { G.days.push(d); if (G.days.length > 400) G.days.shift(); save(); } }
 // Short hops open two at a time: each one finished opens the next. The long missions start after LONG_NEEDS_HOPS hops
 // and then go one at a time.
 function flightOpen(m, done) {
   done = done || G.done;
+  if (G.testOpen) return true;
   const hops = HOPS.filter(h => done.includes(h.id)).length;
   if (m.hop) return HOPS.indexOf(m) <= hops + 1;
   const i = MISSIONS.indexOf(m);
@@ -144,7 +145,7 @@ function summary() {
   const crashes = {}; G.flights.forEach(f => { if (f.res !== 'success') crashes[f.res] = (crashes[f.res] || 0) + 1; });
   const top = MISSIONS.reduce((a, m, i) => G.done.includes(m.id) ? i + 1 : a, 0);
   const bills = G.flights.reduce((a, f) => { a.fuel += f.fuelBill || 0; a.repair += f.repair || 0; return a; }, { fuel: 0, repair: 0 });
-  return { name: G.name, cls: G.cls, seen: ans.length, ok: ans.filter(q => q.ok).length, first: ans.filter(q => q.first).length, tries, acc: tries ? Math.round(100 * ans.filter(q => q.ok).length / tries) : 0, earned: G.earned, spent: G.spent || 0, fuelBills: bills.fuel, repairBills: bills.repair, top, flights: G.flights.length, crashes, topics, best: Math.max(0, ...G.flights.map(f => f.km || 0)), rec: myRecords(), planes: (G.saved || []).length };
+  return { test: G.test ? 1 : undefined, name: G.name, cls: G.cls, seen: ans.length, ok: ans.filter(q => q.ok).length, first: ans.filter(q => q.first).length, tries, acc: tries ? Math.round(100 * ans.filter(q => q.ok).length / tries) : 0, earned: G.earned, spent: G.spent || 0, fuelBills: bills.fuel, repairBills: bills.repair, top, flights: G.flights.length, crashes, topics, best: Math.max(0, ...G.flights.map(f => f.km || 0)), rec: myRecords(), planes: (G.saved || []).length };
 }
 async function connect() {
   try { await NET.init(); } catch (e) { console.warn('network unavailable', e && e.message); return; }
@@ -562,6 +563,7 @@ function myPlanes() {
 function myRecords() {
   const out = {};
   if (G.course && G.course.t) out.course = { v: G.course.t, n: 'Ring course', b: shortBuild(sanitizeBuild(G.course.b)) };
+  if (G.test) out._test = 1;
   for (const [id, x] of Object.entries(G.fly || {})) if (x && x.b) out[id] = { v: x.v, n: x.w ? ('Flown: ' + x.w).slice(0, 24) : 'Flown', b: x.b };
   for (const pl of myPlanes()) {
     const r = recOf(pl.b); if (!r) continue;
@@ -1064,7 +1066,7 @@ function lbList(c, mine) {
   for (const r of boardRows) { if (G.cls && r.cls !== G.cls) continue; if (r.n === G.name && r.cls === G.cls) continue; if (r.rec) entries.push({ n: r.n, rec: r.rec }); }
   entries.push({ n: G.name || 'You', rec: mine || myRecords(), me: true });
   const list = [];
-  for (const e of entries) { const x = e.rec && e.rec[c.id]; if (!x || !x.b) continue; if (c.flown) { if (+x.v > (c.min || 0)) list.push({ n: e.n, me: e.me, v: +x.v, plane: x.n || '', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n: e.n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
+  for (const e of entries) { const x = e.rec && e.rec[c.id], n = e.rec && e.rec._test ? e.n + " 🧪" : e.n; if (!x || !x.b) continue; if (c.flown) { if (+x.v > (c.min || 0)) list.push({ n, me: e.me, v: +x.v, plane: x.n || '', b: x.b }); continue; } if (c.ok && !c.ok(x.b)) continue; const r = recOf(x.b); if (!r) continue; list.push({ n, me: e.me, v: r[c.key], plane: x.n, b: x.b }); }
   return list.sort((a, b) => c.low ? a.v - b.v : b.v - a.v);
 }
 let lbCur = null;
@@ -1209,7 +1211,7 @@ function renderClass() {
     const weak = r => { const t = Object.entries(r.topics || {}).filter(([, v]) => v.seen >= 2).sort((a, b) => a[1].first / a[1].seen - b[1].first / b[1].seen)[0]; return t ? t[0] : ''; };
     h += `<div class="panel"><h3>Teacher view: all students</h3><p class="dim" style="margin:4px 0 10px">Only you and other editors see this. "First try" counts questions answered correctly on the first attempt.</p>
       <div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th class="num">Answered</th><th class="num">First try</th><th class="num">Accuracy</th><th class="num">Earned</th><th class="num">Fuel bills</th><th class="num">Repairs</th><th>Furthest</th><th class="num">Flights</th><th>Crashes</th><th>Weakest topic</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.name || '?')}</td><td>${esc(r.cls || '')}</td><td class="num">${esc(r.seen || 0)}/${QS.length}</td><td class="num">${esc(r.first || 0)}</td><td class="num">${esc(r.acc || 0)} %</td><td class="num">${money(r.earned || 0)}</td><td class="num">${money(r.fuelBills || 0)}</td><td class="num">${money(r.repairBills || 0)}</td><td>${esc(r.top ? MISSIONS[r.top - 1].name : '')}</td><td class="num">${esc(r.flights || 0)}</td><td>${esc(Object.entries(r.crashes || {}).map(([k, v]) => CAUSE[k] ? CAUSE[k].short + ' ×' + v : '').filter(Boolean).join(', '))}</td><td>${esc(weak(r))}</td></tr>`).join('') || '<tr><td colspan="12" class="dim">No students yet.</td></tr>'}
+      ${rows.map(r => `<tr><td>${esc(r.name || '?')}${r.test ? ' <span title="Used the teacher test panel">🧪</span>' : ''}</td><td>${esc(r.cls || '')}</td><td class="num">${esc(r.seen || 0)}/${QS.length}</td><td class="num">${esc(r.first || 0)}</td><td class="num">${esc(r.acc || 0)} %</td><td class="num">${money(r.earned || 0)}</td><td class="num">${money(r.fuelBills || 0)}</td><td class="num">${money(r.repairBills || 0)}</td><td>${esc(r.top ? MISSIONS[r.top - 1].name : '')}</td><td class="num">${esc(r.flights || 0)}</td><td>${esc(Object.entries(r.crashes || {}).map(([k, v]) => CAUSE[k] ? CAUSE[k].short + ' ×' + v : '').filter(Boolean).join(', '))}</td><td>${esc(weak(r))}</td></tr>`).join('') || '<tr><td colspan="12" class="dim">No students yet.</td></tr>'}
       </tbody></table></div><div style="margin-top:10px"><button id="copyCsv">Copy as CSV (paste into Sheets)</button> <span id="csvMsg" class="dim"></span></div></div>`;
   }
   box.innerHTML = h;
@@ -1431,7 +1433,7 @@ function startFlight(mid) {
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
       st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
-    setupWx(m, true, a); recStart();
+    setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
     W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
     W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1459,7 +1461,7 @@ function startFlight(mid) {
   const ces = satOn(), gnd = ces ? a.elev : 0;
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
     st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
-  setupWx(m, false); recStart();
+  setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1713,7 +1715,7 @@ function pauseMenu(open) {
   if (!F || !F.live) return;
   $('pauseMenu').classList.toggle('on', open); F.paused = open;
   for (const k in KEYS) KEYS[k] = false;
-  if (open) { $('pmTitle').textContent = F.m.name; $('pmResume').focus(); }
+  if (open) { $('pmTitle').textContent = F.m.name; $('pmTest').innerHTML = TP.pauseButtons(); $('pmResume').focus(); }
 }
 $('menuBtn').onclick = () => pauseMenu(true);
 $('pmResume').onclick = () => pauseMenu(false);
@@ -2634,6 +2636,38 @@ $('teachBox').addEventListener('click', async e => {
 });
 
 // ---------- Sign in, boot ----------
+// ---------- Teacher test panel (js/testpanel.js) ----------
+let testWx = '';
+function testFinish(m) {
+  if (G.done.includes(m.id)) return;
+  G.done.push(m.id); G.earned += m.hop ? HOP_BONUS : MISSION_BONUS;
+  G.proven = G.proven || {}; G.proven[m.id] = { build: Object.assign({}, G.build), at: Date.now(), h: 0 };
+  addFlown(G.build, m.name);
+}
+function testJump() {
+  const st = F.st, s = F.s;
+  if (!F.free) F.leg = F.m.legs.length - 1;
+  const t = target(), from = F.free ? { x: st.x, y: st.y } : AIR[F.m.legs[F.leg - 1]];
+  const L = Math.max(1, Math.hypot(t.x - from.x, t.y - from.y)), back = F.free ? 1500 : Math.min(8000, L * 0.5);
+  const gnd = F.ces ? (t.elev || 0) : 0;
+  Object.assign(st, { x: t.x - (t.x - from.x) / L * back, y: t.y - (t.y - from.y) / L * back, h: (F.free ? t.h : gnd + 600), psi: Math.atan2(t.x - from.x, t.y - from.y), gam: 0, onGround: false, v: Math.max(st.v, s.vStall * 1.5) });
+  F.c.gear = true; F.airT = Math.max(F.airT || 0, 120); F.airAt = F.airAt || performance.now(); F.gamCmd = 0; if (F.warp > 1) F.warp = 1; W3.camPos = null; renderControls();
+  return F.free ? 'next ring ahead' : 'near ' + t.name;
+}
+function testSkipLeg() {
+  if (F.free) return 'free fly has no checkpoints';
+  if (isLastLeg()) return 'already on the last leg';
+  const a = AIR[F.m.legs[F.leg]]; F.leg++; const t = target();
+  Object.assign(F.st, { x: a.x, y: a.y, h: (F.ces ? a.elev : 0) + 800, psi: Math.atan2(t.x - a.x, t.y - a.y), gam: 0, onGround: false, v: Math.max(F.st.v, F.s.vStall * 1.5) });
+  F.airT = Math.max(F.airT || 0, 120); W3.camPos = null; return 'over ' + a.name + ', now heading for ' + t.name;
+}
+const TP = makeTestPanel({
+  esc, G: () => G, F: () => F, NET: () => NET, HOPS, MISSIONS, demo: () => DEMO, nextFlight, finish: testFinish,
+  log: a => NET.logEvent('test', { a: String(a).slice(0, 60) }), toast, wx: () => testWx, setWx: v => { testWx = v; },
+  jump: testJump, skipLeg: testSkipLeg, resume: () => pauseMenu(false),
+  reset: () => { const keep = { name: G.name, cls: G.cls, test: true }; G = Object.assign(fresh(), keep); rankSeen = null; curQ = null; answered = false; },
+  after: () => { save(); renderTop(); if (screen === 'hangar') renderHangar(); else if (!(F && F.live)) show(screen); },
+});
 function renderAll() { watchClassSettings(); renderTop(); if (screen === 'hangar') { renderHangar(); rebuildStagePlane(); } else show(screen); }
 function showSignIn(msg) {
   const cl = !!NET.classLogin;

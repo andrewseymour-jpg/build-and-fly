@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build and fly: style preview</title>
+<style>
+@font-face{font-family:B612;src:url(fonts/b612-latin-400-normal.woff2) format('woff2');font-weight:400}
+@font-face{font-family:B612;src:url(fonts/b612-latin-700-normal.woff2) format('woff2');font-weight:700}
+@font-face{font-family:Atkinson;src:url(fonts/atkinson-hyperlegible-latin-400-normal.woff2) format('woff2');font-weight:400}
+@font-face{font-family:Atkinson;src:url(fonts/atkinson-hyperlegible-latin-700-normal.woff2) format('woff2');font-weight:700}
+/* Colours taken from Canadian VFR charts and airfield signs */
+:root{
+  --paper:#f3efe3; --paper2:#ebe5d3; --ink:#18232c; --ink2:#55626c; --rule:#cfc6ae;
+  --magenta:#a01c5c; --aero:#1d5d95; --land:#e6dbbd; --sign:#141414; --signY:#f5c400; --ok:#2c7a4b; --bad:#b8392b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 Atkinson,system-ui,sans-serif}
+.ui,.ui *{font-family:B612,system-ui,sans-serif}
+.mono{font-family:B612,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+
+/* ---------- Top bar: a row of airfield signs ---------- */
+.bar{display:flex;align-items:stretch;gap:0;background:var(--sign);height:58px;padding:0 0 0 18px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;font:700 18px B612;letter-spacing:.02em;margin-right:22px;white-space:nowrap}
+.brand svg{flex:none}
+.signs{display:flex;align-items:center;gap:6px;flex:1}
+.sgn{font:700 14px B612;letter-spacing:.08em;text-transform:uppercase;padding:7px 12px;border:2px solid var(--signY);color:var(--signY);background:var(--sign);border-radius:2px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.sgn .n{font-family:B612;opacity:.8}
+.sgn.on,.sgn.sand.on{background:var(--signY);color:var(--sign);border-color:var(--signY)}
+.sgn.on::after{content:'';border:6px solid transparent;border-left:9px solid var(--sign);margin-left:2px}
+.sgn.sand{border-color:#9aa3a9;color:#cfd5d9}
+.gap{width:14px}
+.cash{margin-left:auto;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;padding:0 18px;background:#232a2f;color:#fff;min-width:130px}
+.cash small{font:400 11px B612;letter-spacing:.12em;color:#9fb0bb}
+.cash b{font:700 22px B612}
+
+/* ---------- Page frames ---------- */
+.screen{display:grid;min-height:calc(100vh - 58px)}
+.note{font:400 12px B612;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2)}
+h1,h2,h3{font-family:B612;margin:0}
+.rule{height:0;border-top:1px solid var(--rule)}
+
+/* ---------- Leaderboards ---------- */
+.lb{grid-template-columns:260px 1fr}
+.index{border-right:1px solid var(--rule);background:var(--paper2);padding:20px 0}
+.index h4{font:700 11px B612;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);margin:18px 20px 6px}
+.index h4:first-child{margin-top:0}
+.ix{display:flex;align-items:center;gap:11px;width:100%;padding:7px 20px;border:0;background:none;text-align:left;font:400 15px B612;border-left:4px solid transparent}
+.ix svg{flex:none;width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ix .me{margin-left:auto;font:700 13px B612;color:var(--magenta)}
+.ix:hover{background:#0000000a}
+.ix.on{border-left-color:var(--magenta);background:var(--paper);font-weight:700}
+.board{padding:26px 34px 30px;max-width:980px}
+.bh{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.bh h2{font-size:30px;letter-spacing:.01em}
+.bh .kind{font:700 11px B612;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:var(--aero);padding:3px 7px;border-radius:2px;margin-bottom:8px}
+.def{margin:6px 0 2px;max-width:62ch;color:var(--ink)}
+.how{font:400 14px Atkinson;color:var(--aero);text-decoration:underline;text-underline-offset:3px}
+.strips{margin-top:18px;border-top:2px solid var(--ink)}
+.strip{display:grid;grid-template-columns:54px 1.1fr 130px 1.6fr 64px;align-items:center;min-height:52px;border-bottom:1px solid var(--rule);background:#fffdf7}
+.strip:nth-child(odd){background:#faf7ee}
+.strip .rk{font:700 18px B612;text-align:center;height:100%;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--rule)}
+.strip.p1 .rk{background:var(--signY)}
+.strip .pl{padding:0 14px;font:700 16px B612;text-transform:uppercase;letter-spacing:.04em}
+.strip .v{font:700 19px B612;text-align:right;padding-right:16px}
+.strip .pn{font:400 12.5px B612;color:var(--ink2);text-transform:uppercase;padding-left:14px;border-left:1px dashed var(--rule)}
+.strip .go{font:700 12px B612;color:var(--aero);text-align:center;letter-spacing:.06em}
+.strip.me{background:#f7e3ec;box-shadow:inset 5px 0 0 var(--magenta)}
+.strip.me .pl::after{content:' · you';text-transform:none;font-weight:400;color:var(--magenta)}
+.head{display:grid;grid-template-columns:54px 1.1fr 130px 1.6fr 64px;font:700 11px B612;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);padding:8px 0}
+.head span:nth-child(3){text-align:right;padding-right:16px}.head span:nth-child(4){padding-left:14px}.head span:first-child{text-align:center}
+.you{margin-top:14px;display:flex;gap:10px;align-items:baseline;font-size:15px}
+.you b{font:700 15px B612}
+.toast{position:fixed;right:18px;bottom:18px;display:flex;align-items:stretch;background:var(--sign);color:#fff;font:400 13px B612;box-shadow:0 8px 20px #0004}
+.toast .tag{background:var(--signY);color:var(--sign);font:700 13px B612;display:flex;align-items:center;padding:0 10px}
+.toast div{padding:8px 12px}.toast b{display:block;font-size:14px}
+
+/* ---------- Hangar ---------- */
+.hg{grid-template-columns:1fr 470px}
+.view{position:relative;background:var(--land);background-image:linear-gradient(var(--rule) 1px,transparent 1px),linear-gradient(90deg,var(--rule) 1px,transparent 1px);background-size:40px 40px;display:flex;align-items:center;justify-content:center;border-right:1px solid var(--rule)}
+.view .cap{position:absolute;left:20px;top:16px}
+.view .cap h2{font-size:26px}
+.view .dims{position:absolute;left:20px;bottom:16px;font:400 13px B612;color:var(--ink2);line-height:1.6}
+.view .stamp{position:absolute;right:20px;top:18px;border:2px solid var(--ok);color:var(--ok);font:700 13px B612;letter-spacing:.12em;padding:4px 10px;transform:rotate(-4deg)}
+.side{padding:18px 24px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.ledger{display:grid;grid-template-columns:1fr auto;row-gap:2px;font:400 15px B612}
+.ledger .mono{text-align:right}
+.ledger .tot{border-top:2px solid var(--ink);padding-top:4px;font-weight:700}
+.gauge{height:8px;background:var(--paper2);border:1px solid var(--rule);position:relative;margin-top:6px}
+.gauge i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.parts h3,.routes h3{font:700 12px B612;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);margin-bottom:6px}
+.part{display:grid;grid-template-columns:110px 1fr 74px;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--rule);font:400 14.5px B612}
+.part select,.part input{width:100%}
+.part select{font:400 14px B612;background:#fffdf7;border:1px solid var(--rule);padding:4px 6px;border-radius:2px}
+.part input[type=range]{accent-color:var(--magenta)}
+.part .mono{text-align:right;font-size:14px}
+.why{font:400 13px Atkinson;color:var(--aero);text-decoration:underline;text-underline-offset:3px;margin-left:4px}
+.rt{display:grid;grid-template-columns:20px 1fr 84px 110px;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--rule);font:400 14px B612}
+.rt .line{height:3px;background:var(--magenta);position:relative}
+.rt .line::before,.rt .line::after{content:'';position:absolute;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--paper);border:2px solid var(--magenta)}
+.rt .line::before{left:-2px}.rt .line::after{right:-2px}
+.rt .ok{color:var(--ok);font-weight:700}.rt .no{color:var(--bad);font-weight:700}
+.rt .nm{font-weight:700}
+.fly{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--signY);color:var(--sign);border:0;padding:12px 16px;font:700 17px B612;letter-spacing:.08em;text-transform:uppercase;border-radius:2px}
+.fly::after{content:'';border:8px solid transparent;border-left:12px solid var(--sign)}
+.wrap{display:none}.wrap.on{display:grid}
+.switch{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;background:var(--sign);padding:4px;border-radius:3px;z-index:9}
+.switch button{border:0;background:none;color:#ccc;font:700 12px B612;letter-spacing:.08em;padding:6px 10px;text-transform:uppercase}
+.switch button.on{background:var(--signY);color:var(--sign)}
+</style>
+</head>
+<body>
+<header class="bar ui">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="none" stroke="#f5c400" stroke-width="2"/><path d="M15 5v20M7 13l8-3 8 3M11 22l4-1 4 1" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>Build and fly</div>
+  <nav class="signs">
+    <span class="sgn"><span class="n">1</span>Ground school</span>
+    <span class="sgn" id="tHangar"><span class="n">2</span>Hangar</span>
+    <span class="sgn"><span class="n">3</span>Missions</span>
+    <span class="gap"></span>
+    <span class="sgn sand">Wind tunnel</span>
+    <span class="sgn sand">Free fly</span>
+    <span class="sgn sand" id="tClass">Class</span>
+  </nav>
+  <div class="cash"><small>BUDGET</small><b>$1,426</b></div>
+</header>
+
+<!-- ================= LEADERBOARDS ================= -->
+<main class="screen lb wrap" id="pLb">
+  <aside class="index ui" aria-label="Leaderboards">
+    <h4>Class</h4>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h12l-2 4 2 4H5"/></svg>Overall<span class="me">#4</span></button>
+    <h4>This week</h4>
+    <button class="ix"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Fuel sipper under $2,000<span class="me">#2</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Altitude under $6,000<span class="me">—</span></button>
+    <h4>Design</h4>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M4 7l6 5-6 5M12 7l6 5-6 5"/></svg>Top speed<span class="me">#6</span></button>
+    <button class="ix on"><svg viewBox="0 0 24 24"><path d="M3 17c4-9 14-9 18 0"/><path d="M3 17h18"/><circle cx="3" cy="17" r="1"/><circle cx="21" cy="17" r="1"/></svg>Longest range<span class="me">#2</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M2 20l7-11 4 6 3-4 6 9z"/></svg>Highest altitude<span class="me">#3</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.5 0-4 1.3-4 3s2 2.5 4 3 4 1.4 4 3.5-1.7 3.5-4 3.5c-2 0-3.5-.8-4.5-2"/></svg>Best value<span class="me">#1</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M12 3c-3 5-6 8-6 12a6 6 0 0012 0c0-4-3-7-6-12z"/></svg>Fuel sipper<span class="me">#5</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 17l12-7"/><path d="M14 8l5 1-2 4"/></svg>Shortest take-off<span class="me">#8</span></button>
+    <h4>Flown</h4>
+    <button class="ix"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l5-4"/></svg>Fastest flown<span class="me">#3</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M12 21V5M7 10l5-5 5 5"/><path d="M4 21h16"/></svg>Highest flown<span class="me">#2</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><path d="M4 18c3-8 5-12 8-12s5 4 8 12"/><path d="M4 18h2M18 18h2"/></svg>Longest flight<span class="me">#7</span></button>
+    <button class="ix"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="5"/><ellipse cx="12" cy="12" rx="4" ry="2"/></svg>Ring course<span class="me">—</span></button>
+  </aside>
+  <section class="board">
+    <div class="bh"><span class="kind ui">Design record</span></div>
+    <div class="bh"><h2>Longest range</h2></div>
+    <p class="def">How far the plane can fly on one tank in still air, at its best height and speed. Worked out from the design with the game's physics. <a class="how" href="#">How to do well</a></p>
+    <div class="head"><span>No.</span><span>Pilot</span><span>Range</span><span>Plane</span><span></span></div>
+    <div class="strips">
+      <div class="strip p1"><span class="rk">1</span><span class="pl">Noah</span><span class="v mono">2,914 km</span><span class="pn">Cruiser · Sea Breeze 220 · 13.5 m · 400 L</span><span class="go">SPECS</span></div>
+      <div class="strip me"><span class="rk">2</span><span class="pl">Ava</span><span class="v mono">2,872 km</span><span class="pn">Cruiser · Sea Breeze 220 · 14 m · 250 L</span><span class="go">SPECS</span></div>
+      <div class="strip"><span class="rk">3</span><span class="pl">Liam R</span><span class="v mono">2,410 km</span><span class="pn">Twin · Lycon 180 · 12 m · 400 L</span><span class="go">SPECS</span></div>
+      <div class="strip"><span class="rk">4</span><span class="pl">Mia</span><span class="v mono">1,980 km</span><span class="pn">Cruiser · Lycon 180 · 11 m · 250 L</span><span class="go">SPECS</span></div>
+      <div class="strip"><span class="rk">5</span><span class="pl">Jack</span><span class="v mono">1,402 km</span><span class="pn">Trainer · Putt-Putt 90 · 9 m · 150 L</span><span class="go">SPECS</span></div>
+      <div class="strip"><span class="rk">6</span><span class="pl">Zoe</span><span class="v mono">608 km</span><span class="pn">Pod · Putt-Putt 45 · 6 m · 30 L</span><span class="go">SPECS</span></div>
+    </div>
+    <p class="you"><b>You're 2nd of 18.</b><span>Noah is 42 km ahead. A slightly bigger tank would pass him.</span></p>
+  </section>
+  <div class="toast" role="status"><span class="tag">▲ 2</span><div><b>Longest range</b>Passed Liam R</div></div>
+</main>
+
+<!-- ================= HANGAR ================= -->
+<main class="screen hg wrap on" id="pHg">
+  <section class="view">
+    <div class="cap ui"><span class="note">Hangar · current design</span><h2>Sea Breeze cruiser</h2></div>
+    <span class="stamp ui">READY TO FLY</span>
+    <svg viewBox="-9 -2 18 13" width="520" aria-label="Top view of the plane">
+      <path d="M-7 4.4L0 4.2L7 4.4L7 5.6L0 5.6L-7 5.6Z" fill="#fffdf7" stroke="#18232c" stroke-width=".08"/>
+      <path d="M-1.9 9.3H1.9V10H-1.9Z" fill="#fffdf7" stroke="#18232c" stroke-width=".08"/>
+      <path d="M0 0Q.55 1 .55 2.2L.4 10.2H-.4L-.55 2.2Q-.55 1 0 0Z" fill="#fff" stroke="#18232c" stroke-width=".08"/>
+      <path d="M-7 -1H7" stroke="#a01c5c" stroke-width=".06"/><path d="M-7 -1.3V-.7M7 -1.3V-.7" stroke="#a01c5c" stroke-width=".06"/>
+      <text x="0" y="-1.25" font-family="B612 Mono" font-size=".5" text-anchor="middle" fill="#a01c5c">14.0 m</text>
+    </svg>
+    <div class="dims">WING AREA 16.8 m² · ASPECT 11.7 · STALL 88 km/h<br>TAKE-OFF WEIGHT 1,140 kg · CEILING 4,000 m</div>
+  </section>
+  <aside class="side ui">
+    <div>
+      <div class="ledger"><span>Budget</span><span class="mono">$1,426</span><span>This design</span><span class="mono">−$1,190</span><span class="tot">Left over</span><span class="mono tot">$236</span></div>
+      <div class="gauge"><i style="width:83%"></i></div>
+    </div>
+    <div class="parts">
+      <h3>Parts</h3>
+      <div class="part"><span>Body</span><select><option>Cruiser</option></select><span class="mono">$420</span></div>
+      <div class="part"><span>Engine</span><select><option>Sea Breeze 220</option></select><span class="mono">$380</span></div>
+      <div class="part"><span>Wingspan</span><input type="range" min="4" max="30" value="14"><span class="mono">14.0 m</span></div>
+      <div class="part"><span>Chord</span><input type="range" min="0.5" max="3" step=".1" value="1.2"><span class="mono">1.2 m</span></div>
+      <div class="part"><span>Wing angle</span><input type="range" min="-2" max="6" step=".5" value="2"><span class="mono">+2.0°</span></div>
+      <div class="part"><span>Fuel tank</span><select><option>250 L</option></select><span class="mono">$55</span></div>
+      <p style="margin:6px 0 0;font:400 13.5px Atkinson;color:var(--ink2)">Long, narrow wings make less drag for the lift they give.<a class="why" href="#">Why?</a></p>
+    </div>
+    <div class="routes">
+      <h3>Can it make it?</h3>
+      <div class="rt"><span class="ok">✓</span><span class="nm">Valley hop</span><span class="mono">110 km</span><span class="mono" style="text-align:right">88% spare</span></div>
+      <div class="rt"><span class="ok">✓</span><span class="nm">Moncton run</span><span class="mono">164 km</span><span class="mono" style="text-align:right">81% spare</span></div>
+      <div class="rt"><span class="ok">✓</span><span class="nm">Fredericton run</span><span class="mono">380 km</span><span class="mono" style="text-align:right">57% spare</span></div>
+      <div class="rt"><span class="no">✗</span><span class="nm">Toronto</span><span class="mono">1,290 km</span><span class="mono" style="text-align:right;color:var(--bad)">short 140 L</span></div>
+    </div>
+    <button class="fly">Fly · Missions</button>
+  </aside>
+</main>
+
+<nav class="switch ui" aria-label="Preview screens"><button class="on" data-p="pHg">Hangar</button><button data-p="pLb">Leaderboards</button></nav>
+<script>
+const sw = id => { document.querySelectorAll('.wrap').forEach(w => w.classList.toggle('on', w.id === id)); document.querySelectorAll('.switch button').forEach(b => b.classList.toggle('on', b.dataset.p === id)); document.getElementById('tHangar').classList.toggle('on', id === 'pHg'); document.getElementById('tClass').classList.toggle('on', id === 'pLb'); };
+document.querySelector('.switch').onclick = e => { const b = e.target.closest('[data-p]'); if (b) sw(b.dataset.p); };
+sw(location.hash === '#lb' ? 'pLb' : 'pHg');
+</script>
+</body>
+</html>

@@ -193,6 +193,19 @@ To discourage guessing, a wrong answer holds the Next button for 3 seconds (6 se
 
 The Supabase free tier allows roughly 100 Realtime messages per second for the whole project. Presence messages fan out to everyone in the class channel. With 30 students at `presenceSeconds: 2`, that is about 15 sends per second, multiplied by 30 receivers. If peers start lagging or disconnecting, raise `presenceSeconds` to 3–5. Planes are dead-reckoned between updates, so they still move smoothly.
 
+## Teacher test panel (cheat mode)
+
+For trying the whole game quickly, like the test panel in Blomidon Millworks.
+
+- **Open it:** click the "Build and fly" title at the top left **5 times quickly**. A signed-in teacher gets it straight away. On a student account it asks for the class's **teacher password**, checked on the server (a trial sign-in that is closed at once). The demo never gets it. An offline copy with no class link needs `?cheat` in the address.
+- **What it does:** + $1,000 or + $10,000 · 12 more Ground school questions · open every flight · finish the next flight · finish all short hops · finish everything · reset to a brand-new student · force the weather on the next flight (clear, rain, thunderstorms).
+- **While flying** (also in the pause menu once unlocked): jump to 8 km from the destination at 600 m, fill the tank, skip to the next checkpoint.
+- **It's on the record:** every use is logged as a "test" event, and the account is marked 🧪 in the teacher view and next to its name on every leaderboard, so test runs are easy to spot (and to ignore). The code is in `js/testpanel.js`.
+
+## Style preview
+
+`preview/style-preview.html` is a static mock-up of a possible new look (airfield-sign tabs, chart-paper colours, the B612 cockpit typeface and Atkinson Hyperlegible for reading). It isn't wired to the game. The fonts are in `preview/fonts` under the SIL Open Font License.
+
 ## Tuning
 
 - Prices, pay rates and repair costs are at the top of `js/main.js`: `START`, `PAY`, `REPAIR`, `MISSION_BONUS` and `HOP_BONUS`. Pacing is `Q_BASE`, `Q_PER_FLIGHT`, `Q_PER_DAY` and `LONG_NEEDS_HOPS`. Hops are in `HOPS`, in-flight events in `FLIGHT_EVENTS`, weather types in `WX_TYPES`, take-off times in `DEPARTS`, storm life and the cloud-deck height in `STORM_LIFE` and `DECK`, and the tunnel challenges in `CHALL` in `js/tunnel.js`.
