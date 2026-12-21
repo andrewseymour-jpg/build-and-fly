@@ -165,8 +165,17 @@
     } else {
       st.v = Math.max(1, st.v + ((T - D) / m - g * Math.sin(st.gam)) * dt);
       let dg = (L * Math.cos(c.bank) - W * Math.cos(st.gam)) / (m * st.v);
-      st.gam = Math.max(-1.3, Math.min(1.3, st.gam + dg * dt));
-      st.psi += (L * Math.sin(c.bank)) / (m * st.v) * dt;
+      const cg = Math.max(0.05, Math.cos(st.gam)); // turning: the horizontal part of the lift bends the heading
+      if (c.free) { // pilot mode: no limits, so loops and rolls work. Going past straight up (or down) flips heading and bank.
+        st.gam += dg * dt;
+        if (st.gam > Math.PI / 2) { st.gam = Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
+        else if (st.gam < -Math.PI / 2) { st.gam = -Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
+        st.psi = wrapPi(st.psi);
+        st.psi += (L * Math.sin(c.bank)) / (m * st.v * cg) * dt;
+      } else {
+        st.gam = Math.max(-1.3, Math.min(1.3, st.gam + dg * dt));
+        st.psi += (L * Math.sin(c.bank)) / (m * st.v) * dt;
+      }
       st.h += st.v * Math.sin(st.gam) * dt;
     }
     const gs = st.v * Math.cos(st.gam), wv = st.onGround ? { e: 0, n: 0 } : windVec(st.h), wx = wv.e;
@@ -256,6 +265,22 @@
   // Stabilized pitch ("fly-by-wire"): the pilot sets a target climb angle gamCmd (rad); this picks the angle of attack
   // that bends the flight path toward it, so the plane holds what you ask for instead of porpoising.
   // It does NOT protect against the stall: ask for too steep a climb at low speed and the wing will stall.
+  const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+  // Pilot mode elevator, like a real spring-loaded yoke: elev -1 (pushed fully forward) .. 0 (let go) .. +1 (pulled fully back).
+  // Let go and the wing goes back to its trim angle, so a level plane stays roughly level. Pull: more angle, more lift, the nose comes up (pull hard enough and it stalls).
+  // Push: less angle, the nose drops. Upside down, the same lift points at the ground. A bigger tail answers more firmly.
+  function elevator(s, st, c, elev, dt) {
+    const m = s.empty + st.fuel, q = Math.max(0.5 * rho(st.h) * st.v * st.v, 1), W = m * g;
+    // trim: the wing angle the plane settles at hands-off. It holds still for a few seconds (so a plane that slows down
+    // lowers its nose, like a real one), then slowly re-trims for level flight at the new speed.
+    const level = Math.max(-6, Math.min(A_STALL - 3, aoaFor(s, W / (q * s.S))));
+    if (c.trim === undefined) c.trim = level;
+    c.trim += (level - c.trim) * Math.min(1, dt / 8);
+    const trim = c.trim;
+    const cmd = elev >= 0 ? trim + elev * (A_STALL + 4 - trim) : trim + elev * (trim + 8);
+    const rate = Math.max(5, Math.min(16, 9 * Math.sqrt(s.pitchStab))) * dt;
+    c.aoa += Math.max(-rate, Math.min(rate, cmd - c.aoa));
+  }
   function pitchHold(s, st, c, gamCmd, dt) {
     const m = s.empty + st.fuel, q = Math.max(0.5 * rho(st.h) * st.v * st.v, 1), W = m * g;
     const tau = Math.max(0.8, Math.min(4, 1.6 / s.pitchStab));
@@ -280,7 +305,8 @@
     if (brg !== null && brg !== undefined) {
       let e = brg - st.psi; e = Math.atan2(Math.sin(e), Math.cos(e));
       const bT = Math.max(-0.45, Math.min(0.45, e * 2));
-      c.bank += Math.max(-0.3 * dt, Math.min(0.3 * dt, bT - c.bank));
+      c.bank = wrapPi(c.bank); const br = Math.abs(c.bank) > 0.6 ? 1.2 : 0.3; // from a steep bank or upside down it rolls upright quickly
+      c.bank += Math.max(-br * dt, Math.min(br * dt, bT - c.bank));
     }
     return struggling;
   }
@@ -330,5 +356,5 @@
       roll: Math.round(s.roll), cost: s.cost,
     };
   }
-  globalThis.Phys = { aoaFor, cdWave, pitchHold, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
+  globalThis.Phys = { aoaFor, cdWave, pitchHold, elevator, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
 })();

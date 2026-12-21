@@ -912,7 +912,7 @@ function renderBrief() {
       <div><b>Your plane</b><span>${r ? (r.ok ? '<b style="color:var(--ok)">Should make it</b> (' + esc(r.text) + ')' : '<b style="color:var(--bad)">Probably can\'t make it</b>: ' + esc(r.text) + '. Change it in the Hangar, or try anyway.') : 'Checking…'}</span></div>
       <div><b>Pay</b><span>${pay}</span></div>
     </div>
-    ${todRow()}${mapRowHtml()}
+    ${todRow()}${flyModeRow()}${mapRowHtml()}
     <div class="row2"><button class="go" id="brGo">Take off</button><button id="brNo">Back</button></div>`;
 }
 $('brief').addEventListener('click', e => {
@@ -1020,7 +1020,7 @@ function renderFree() {
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
     <span class="st">${sp ? 'My spot: <b>' + esc(sp.name || 'Home') + '</b> · saved on this computer only' : 'Saved on this computer only, never shared'}</span></div></div>`;
-  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no time limit</small></h2>` + freeCard + `<div class="fset"><h3>Flight settings</h3>${skyRow()}${todRow(true)}${mapRowHtml()}</div>` + spotCard;
+  $('flist').innerHTML = `<h2 class="fhead">Free fly <small>no fuel or repair bills, no time limit</small></h2>` + freeCard + `<div class="fset"><h3>Flight settings</h3>${skyRow()}${todRow(true)}${flyModeRow()}${mapRowHtml()}</div>` + spotCard;
 }
 function listClick(e) {
   const again = () => screen === 'free' ? renderFree() : renderMissions();
@@ -1480,8 +1480,8 @@ function startFree(id) {
 function respawnFree(msg) {
   const a = AIR[freeAir], st = F.st, c = F.c, g = F.ces ? a.elev : 0;
   Object.assign(st, { x: a.x, y: a.y, h: g, gnd: g, v: 0, gam: 0, psi: a.rw, fuel: F.s.fuelKg, onGround: true, gustA: 0 });
-  Object.assign(c, { th: 0, aoa: F.s.inc, bank: 0, gear: true }); F.gnd = F.gndAhead = g; F.gamCmd = 0; F.rot = 0; F.ap = false; F.warp = 1; F.gearT = 0;
-  F.ring = 0; F.ringT0 = null; F.airT = 0; W3.camPos = null; renderControls(); paintRings();
+  Object.assign(c, { th: 0, aoa: F.s.inc, bank: 0, gear: true, free: pilot() }); F.gnd = F.gndAhead = g; F.gamCmd = 0; F.elev = 0; F.rot = 0; F.ap = false; F.warp = 1; F.gearT = 0;
+  F.ring = 0; F.ringT0 = null; F.airT = 0; F.dep = null; F.maxAway = 0; F.cleared = false; W3.camPos = null; renderControls(); paintRings();
   if (msg) showWarn('amb', msg, 5);
 }
 function paintRings() {
@@ -1495,7 +1495,7 @@ function startFlight(mid) {
     const a = AIR[freeAir], ces = satOn(), gnd = ces ? a.elev : 0;
     const m = { id: 'free', name: 'Free fly from ' + a.name, legs: [a.id, a.id], km: 0 };
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-      st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
+      st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
     setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
@@ -1524,7 +1524,7 @@ function startFlight(mid) {
   const psi = Math.atan2(b.x - a.x, b.y - a.y);
   const ces = satOn(), gnd = ces ? a.elev : 0;
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-    st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true }, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
+    st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
   setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
@@ -1540,7 +1540,7 @@ function startFlight(mid) {
   W3.camPos = null;
   F.path = []; F.pathT = -99; F.evAt = m.hop || m.legs.length === 2 ? 0.3 + Math.random() * 0.3 : -1; setupGhosts(m);
   if (TER.available && !ces && mapPref() !== 'chart') showWarn('amb', TER.failed ? 'Satellite map could not load, so this flight uses the chart map.' : 'Satellite map is still loading, so this flight uses the chart map.', 6);
-  showWarn('blu', 'Throttle up with W, then hold ↑ to lift off at ' + Math.round(s.vStall * 1.25 * 3.6) + ' km/h', 6);
+  showWarn('blu', 'Throttle up with W, then hold ' + upKey() + ' to lift off at ' + Math.round(s.vStall * 1.25 * 3.6) + ' km/h', 6);
 }
 function target() { return F.free ? F.course[F.ring] : AIR[F.m.legs[F.leg]]; }
 const nearestAir = (x, y) => Object.values(AIR).reduce((b, a) => !b || Math.hypot(x - a.x, y - a.y) < Math.hypot(x - b.x, y - b.y) ? a : b, null);
@@ -1785,7 +1785,7 @@ function pauseMenu(open) {
   if (!F || !F.live) return;
   $('pauseMenu').classList.toggle('on', open); F.paused = open;
   for (const k in KEYS) KEYS[k] = false;
-  if (open) { $('pmTitle').textContent = F.m.name; $('pmTest').innerHTML = TP.pauseButtons(); $('pmResume').focus(); }
+  if (open) { $('pmTitle').textContent = F.m.name; $('pmTest').innerHTML = TP.pauseButtons(); keyGuide(); $('pmResume').focus(); }
 }
 $('menuBtn').onclick = () => pauseMenu(true);
 $('pmResume').onclick = () => pauseMenu(false);
@@ -1804,7 +1804,7 @@ function toggleAP() {
   if (!F) return;
   if (!G.build.ap) { showWarn('amb', 'No autopilot fitted. Buy one in the Hangar.', 3); return; }
   if (F.st.onGround) { showWarn('amb', 'Take off first, then engage the autopilot.', 3); return; }
-  F.ap = !F.ap; if (F.ap) F.apAlt = Math.round(clamp(F.st.h, 300, 15000) / 100) * 100; else { F.gamCmd = F.st.gam; if (F.warp > 5) setWarp(5); }
+  F.ap = !F.ap; if (F.ap) F.apAlt = Math.round(clamp(F.st.h, 300, 15000) / 100) * 100; else { F.gamCmd = F.st.gam; F.elev = 0; F.c.trim = undefined; if (F.warp > 5) setWarp(5); }
   renderControls();
 }
 function setWarp(w) {
@@ -1822,9 +1822,17 @@ function renderControls() {
 function landable() {
   const st = F.st; if (st.onGround) return null;
   const t = F.free ? nearestAir(st.x, st.y) : target(); if (!F.free && !isLastLeg()) return null;
-  if (F.free && (st.gam > -0.01 || st.h - F.gnd > 600)) return null; // free fly: only offer a landing when you're coming down near an airport
   const d = Math.hypot(st.x - t.x, st.y - t.y);
   if (d > 6000) return null;
+  // Only on a real approach: after a real flight (a minute or more in the air), not around the airport you just left
+  // (unless you flew well away from it or have been up for three minutes), heading toward the airport or already over it.
+  if ((F.airT || 0) < LAND_AFTER) return null;
+  const dep = F.dep || { x: F.st.x, y: F.st.y }, home = Math.hypot(t.x - dep.x, t.y - dep.y) < 6000;
+  if (home && (F.maxAway || 0) < 8000 && (F.airT || 0) < 180) return null;
+  const toward = d < 2000 || Math.cos(Math.atan2(t.x - st.x, t.y - st.y) - st.psi) > 0.5;
+  if (!toward) return null;
+  // free fly: you're coming down (descending, below 600 m above the ground) near an airport
+  if (F.free && (st.v * Math.sin(st.gam) > -1 || st.h - F.gnd > 600)) return null;
   const vmax = Math.max(2.4 * F.s.vStall, 75);
   if (F.c.gear === false) return 'Lower the landing gear first: press G';
   if (st.h - F.gnd > 1500) return 'Descend below 1500 m above the ground to land';
@@ -1835,7 +1843,7 @@ function tryLand() { if (!F || !F.live) return; const l = landable(); if (l === 
 
 function freeTouchdown(surf) {
   surf = surf && surf.kind ? surf : { kind: surf ? 'runway' : 'land', air: surf || null };
-  const st = F.st, a = surf.air; F.airT = 0; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
+  const st = F.st, a = surf.air; F.airT = 0; F.dep = null; F.maxAway = 0; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; F.rot = 0; F.c.aoa = F.s.inc; F.ap = false; if (F.warp > 1) F.warp = 1; renderControls();
   showWarn('blu', surf.kind === 'runway' ? 'Landed on the runway at ' + a.name + '. Brake with B, or throttle up to take off again.'
     : surf.kind === 'grass' ? 'Landed on the grass beside the runway at ' + a.name + '. Bumpy, and the brakes grip less on grass. Throttle up to take off again.'
     : 'Landed in a field. Rough ground: in a mission that costs a small repair bill. Throttle up to take off again.', 6);
@@ -1845,7 +1853,7 @@ const LAND_AFTER = 60;
 // Landing it yourself pays: the better the landing, the more. Each flight pays once per grade, so repeating a hop only pays for a better landing.
 const LAND_PAY = { smooth: 50, firm: 35, hard: 20 };
 const landGrade = t => !t || t.gearUp || t.crash ? null : t.sink < 1.5 ? 'smooth' : t.sink < 3 ? 'firm' : 'hard';
-function bounce() { const st = F.st; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; if (!F.events.has('bounce')) { F.events.add('bounce'); showWarn('amb', 'The wheels touched the runway again. Keep your speed up and hold ↑ to lift off.', 4); } }
+function bounce() { const st = F.st; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; if (!F.events.has('bounce')) { F.events.add('bounce'); showWarn('amb', 'The wheels touched the runway again. Keep your speed up and hold ' + upKey() + ' to lift off.', 4); } }
 function startRollout(surf, sink) {
   const st = F.st, c = F.c; bounce(); F.rot = 0; c.aoa = F.s.inc; c.th = 0; F.ap = false; F.rolling = { at: F.t };
   if (F.warp > 1) F.warp = 1; renderControls();
@@ -1858,6 +1866,26 @@ function finishRollout() {
   if (near) endFlight(near === t && isLastLeg() ? 'success' : 'wrong', near === t ? '' : 'You landed at ' + near.name + '.');
   else endFlight('field', 'You stopped in a field ' + Math.round(Math.hypot(st.x - t.x, st.y - t.y) / 1000) + ' km from ' + t.name + '.');
 }
+// ---------- Flying style: Pilot (like a real yoke: ↓ pulls the nose up, full rolls and loops) or Simple (↑ climbs, gentle banks) ----------
+let flyMode = (() => { try { return localStorage.getItem('bf-flymode') || 'pilot'; } catch (e) { return 'pilot'; } })();
+const pilot = () => flyMode !== 'simple';
+const upKey = () => pilot() ? '↓' : '↑'; // the key that raises the nose
+function setFlyMode(m) {
+  flyMode = m === 'simple' ? 'simple' : 'pilot'; lsSet('bf-flymode', flyMode);
+  if (F && F.live) { F.c.free = pilot(); F.elev = 0; F.c.trim = undefined; F.gamCmd = clamp(F.st.gam, -0.43, 0.43); if (!pilot()) { F.c.bank = clamp(Math.atan2(Math.sin(F.c.bank), Math.cos(F.c.bank)), -1.2, 1.2); } }
+  keyGuide();
+}
+function keyGuide() {
+  const p = pilot();
+  document.querySelectorAll('.kPitch').forEach(e => e.innerHTML = p ? '<kbd>↓</kbd> pull: nose up · <kbd>↑</kbd> push: nose down' : '<kbd>↑</kbd>/<kbd>↓</kbd> climb / descend');
+  document.querySelectorAll('.kRoll').forEach(e => e.innerHTML = p ? '<kbd>←</kbd>/<kbd>→</kbd> roll (hold to keep rolling)' : '<kbd>←</kbd>/<kbd>→</kbd> bank to turn');
+  const pm = $('pmMode'); if (pm) pm.innerHTML = '<b>Flying style</b>' + flyModeButtons();
+}
+const flyModeButtons = () => `<button data-fmode="pilot" aria-pressed="${pilot()}" title="Like a real plane: pull back (↓) to raise the nose, push (↑) to lower it. Full rolls and loops.">Pilot</button><button data-fmode="simple" aria-pressed="${!pilot()}" title="Easier: ↑ climbs, ↓ descends, the plane holds the climb you set and banks gently.">Simple</button>`;
+const flyModeRow = () => `<div class="maprow modeRow"><span>Controls</span>${flyModeButtons()}<small>${pilot() ? 'Pilot: like a real yoke. ↓ pulls the nose up, ↑ pushes it down; let go and the plane holds its trim. ←/→ roll, all the way over if you keep holding.' : 'Simple: ↑ climbs, ↓ descends and the plane holds the climb angle you set. ←/→ bank up to about 35° and it levels itself.'}</small></div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-fmode]'); if (!b) return; setFlyMode(b.dataset.fmode); if ($('brief').classList.contains('on')) renderBrief(); if (screen === 'free' && !(F && F.live)) renderFree(); });
+keyGuide();
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 function stepFlight(rdt) {
   const st = F.st, c = F.c, s = F.s; F.lastRdt = rdt;
   wxStep();
@@ -1868,20 +1896,29 @@ function stepFlight(rdt) {
   if (F.ap) {
     if (KEYS.ArrowUp) F.apAlt = Math.min(15000, F.apAlt + 800 * rdt);
     if (KEYS.ArrowDown) F.apAlt = Math.max(300, F.apAlt - 800 * rdt);
-    if (KEYS.ArrowLeft || KEYS.ArrowRight) { F.ap = false; F.gamCmd = st.gam; if (F.warp > 5) F.warp = 5; renderControls(); showWarn('blu', 'Autopilot off: you have control', 2); }
+    if (KEYS.ArrowLeft || KEYS.ArrowRight) { F.ap = false; F.gamCmd = st.gam; F.elev = 0; c.trim = undefined; if (F.warp > 5) F.warp = 5; renderControls(); showWarn('blu', 'Autopilot off: you have control', 2); }
   } else {
     const D2R = Math.PI / 180;
     if (st.onGround) { // rotate on the runway: raise the nose up to 12° (the tail would hit the ground past that)
       const rmax = clamp(P.A_STALL - 1.5 - s.inc, 0, 12); // a steeply set wing needs (and allows) less nose-up on the runway
-      if (KEYS.ArrowUp) F.rot = clamp(F.rot + 5 * rdt, 0, rmax);
-      if (KEYS.ArrowDown) F.rot = clamp(F.rot - 5 * rdt, 0, rmax);
+      const noseUp = pilot() ? KEYS.ArrowDown : KEYS.ArrowUp, noseDn = pilot() ? KEYS.ArrowUp : KEYS.ArrowDown;
+      if (noseUp) F.rot = clamp(F.rot + 5 * rdt, 0, rmax);
+      if (noseDn) F.rot = clamp(F.rot - 5 * rdt, 0, rmax);
       c.aoa = F.rot + s.inc; // the wing meets the air at its incidence plus however far you raise the nose
-    } else { // in the air ↑/↓ set the climb angle and the plane holds it
+    } else if (pilot()) { // pilot: a spring-loaded yoke. Holding a key moves it further; let go and it springs back to trim.
+      const want = KEYS.ArrowDown ? 1 : KEYS.ArrowUp ? -1 : 0;
+      F.elev = (F.elev || 0) + clamp(want - (F.elev || 0), -(want ? 1.1 : 2.5) * rdt, (want ? 1.1 : 2.5) * rdt);
+    } else { // simple: in the air ↑/↓ set the climb angle and the plane holds it
       if (KEYS.ArrowUp) F.gamCmd = clamp(F.gamCmd + 6 * D2R * rdt, -25 * D2R, 25 * D2R);
       if (KEYS.ArrowDown) F.gamCmd = clamp(F.gamCmd - 6 * D2R * rdt, -25 * D2R, 25 * D2R);
     }
     const bt = KEYS.ArrowLeft ? -0.6 : KEYS.ArrowRight ? 0.6 : 0;
     if (st.onGround) { c.bank = 0; if (KEYS.ArrowLeft) st.psi -= 0.25 * rdt; if (KEYS.ArrowRight) st.psi += 0.25 * rdt; }
+    else if (pilot()) { // pilot: holding ←/→ keeps rolling, all the way round. Short wings roll faster. Let go: it stays, but a shallow bank slowly levels.
+      const dir = KEYS.ArrowRight ? 1 : KEYS.ArrowLeft ? -1 : 0;
+      if (dir) c.bank = wrapA(c.bank + dir * 1.3 * s.rollAg * rdt);
+      else if (Math.abs(c.bank) < 0.5) c.bank -= clamp(c.bank, -0.1 * s.rollAg * rdt, 0.1 * s.rollAg * rdt);
+    }
     else { const rr = (bt ? 0.75 : 0.3) * s.rollAg; c.bank += clamp(bt - c.bank, -rr * rdt, rr * rdt); } // short wings roll faster; hands off, it only slowly levels itself
   }
   // Turbulence: random up/down gusts and rolling bumps (real time, so time-warp flying stays calm).
@@ -1893,7 +1930,7 @@ function stepFlight(rdt) {
     F.gV += -F.gV / 1.6 * rdt + sig * Math.sqrt(2 * rdt / 1.6) * rn();
     F.gR += -F.gR / 1.0 * rdt + 0.06 * s.rollAg * calm * Math.sqrt(2 * rdt) * rn();
     st.gustA = Math.atan2(F.gV, Math.max(st.v, 10)) * 180 / Math.PI;
-    c.bank = clamp(c.bank + F.gR * rdt, -1.2, 1.2);
+    c.bank = c.free ? wrapA(c.bank + F.gR * rdt) : clamp(c.bank + F.gR * rdt, -1.2, 1.2);
   } else st.gustA = 0;
   if (F.paused) return;
   const simDt = Math.min(rdt, 0.1) * F.warp, n = Math.ceil(simDt / 0.02), dt = simDt / n;
@@ -1907,14 +1944,16 @@ function stepFlight(rdt) {
   const apFloor = F.ces ? F.gndAhead + 300 : 0; // the autopilot never holds an altitude below 300 m above the hills
   for (let i = 0; i < n && F.live; i++) {
     if (F.ap && !st.onGround) { const t = target(), brg = Math.atan2(t.x - st.x, t.y - st.y), cross = P.windOn(st.h, brg).cross; P.autopilot(s, st, c, Math.max(F.apAlt, apFloor), brg - Math.asin(clamp(cross / Math.max(st.v, 20), -0.6, 0.6)), dt); }
-    if (!F.ap && !st.onGround) P.pitchHold(s, st, c, F.gamCmd, dt);
+    if (!F.ap && !st.onGround) { if (c.free) P.elevator(s, st, c, F.elev || 0, dt); else P.pitchHold(s, st, c, F.gamCmd, dt); }
     const vz = st.v * Math.sin(st.gam), wasGround = st.onGround;
     out = P.step(s, st, c, dt);
     if (wasGround && !st.onGround) {
       F.gamCmd = 5 * Math.PI / 180;
       if (F.rolling) { F.rolling = null; F.touch = null; showWarn('blu', 'Touch-and-go: you are flying again.', 3); }
-      else if (!F.airAt) { F.airAt = performance.now(); onTakeoff(); showWarn('blu', 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.', 5); }
+      else if (!F.airAt) { F.airAt = performance.now(); onTakeoff(); showWarn('blu', (pilot() ? 'Airborne! Ease off ↓ and let the nose settle into a gentle climb. Press G to raise the landing gear.' : 'Airborne! ↑/↓ set your climb angle. Press G to raise the landing gear.'), 5); }
     }
+    if (!F.dep) F.dep = { x: st.x, y: st.y };
+    if (!st.onGround) F.maxAway = Math.max(F.maxAway || 0, Math.hypot(st.x - F.dep.x, st.y - F.dep.y));
     if (!st.onGround) { F.airT = (F.airT || 0) + dt; if (F.wx && F.wx.vz) st.h += F.wx.vz * dt; wxHail(dt); } // storm updrafts and downdrafts move the whole plane
     st.gx = st.v * Math.cos(st.gam) * Math.sin(st.psi) + (out.wx || 0); st.gy = st.v * Math.cos(st.gam) * Math.cos(st.psi);
     if (F.rolling && st.onGround && st.v < 1) { finishRollout(); break; }
@@ -2027,10 +2066,10 @@ function hud() {
   $('iSub').textContent = (F.c.gear === false ? 'Gear up' : 'Gear down') + (F.ap ? ' · Autopilot' : '') + (F.warp > 1 ? ' · ' + F.warp + '× time' : '');
   // optional flight details
   if (!HUD.details) $('details').innerHTML = ''; else {
-    const kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0, warnA = F.c.aoa > P.A_STALL - 2;
+    const c0 = F.c, kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0, warnA = F.c.aoa > P.A_STALL - 2;
     $('details').innerHTML = `<div><b style="color:${warnA ? 'var(--bad)' : '#fff'}">${F.c.aoa.toFixed(1)}°</b><span>angle of attack (stall ${P.A_STALL}°)</span></div>
       <div><b>${kmL ? kmL.toFixed(1) : '–'}</b><span>km per litre</span></div>
-      <div><b>${!F.ap && !st.onGround ? (F.gamCmd * 180 / Math.PI).toFixed(0) + '°' : '–'}</b><span>climb angle set (↑/↓)</span></div>`;
+      ${c0.free ? `<div><b>${Math.round(F.c.bank * 180 / Math.PI)}°</b><span>bank</span></div>` : `<div><b>${!F.ap && !st.onGround ? (F.gamCmd * 180 / Math.PI).toFixed(0) + '°' : '–'}</b><span>climb angle set (↑/↓)</span></div>`}`;
   }
   // keyboard guide: until a little after take-off, always, or never
   const kg = $('keys'); kg.classList.toggle('off', HUD.keys === 'off'); kg.classList.toggle('fade', HUD.keys === 'auto' && !!F.airAt && performance.now() - F.airAt > 12000);
@@ -2040,7 +2079,7 @@ function hud() {
   if (o.stalled) live.push(['red', 'STALL: push the nose down']);
   else if (F.c.aoa > P.A_STALL - 2 && !st.onGround) live.push(['amb', 'Stall warning']);
   if (st.h > s.F.ceil) live.push(['red', 'No oxygen above ' + s.F.ceil + ' m: ' + Math.max(0, Math.round(120 - F.ceilT)) + ' s']);
-  if (st.onGround && st.v > s.vStall * 1.15 && F.rot < Math.min(6, (P.A_STALL - 1.5 - s.inc) / 2)) live.push(['blu', 'Rotate: hold ↑ to lift off']);
+  if (st.onGround && st.v > s.vStall * 1.15 && F.rot < Math.min(6, (P.A_STALL - 1.5 - s.inc) / 2)) live.push(['blu', 'Rotate: hold ' + upKey() + ' to lift off']);
   const l = landable(); if (l === 'ok') F.cleared = true; if (l) live.push(l === 'ok' ? ['blu', 'Cleared to land: press L'] : ['amb', l]);
   $('landBtn').hidden = l !== 'ok';
   for (let i = warns.length - 1; i >= 0; i--) if (warns[i].until < now) warns.splice(i, 1);
@@ -2135,7 +2174,7 @@ applyHud();
 const ADI_K = 2.2;
 $('adiLad').innerHTML = [-20, -15, -10, -5, 5, 10, 15, 20].map(d => { const y = -d * ADI_K, w = d % 10 ? 8 : 15; return `<line x1="${-w}" x2="${w}" y1="${y}" y2="${y}"/>` + (d % 10 ? '' : `<text x="${w + 3}" y="${y + 2.5}" stroke="none">${Math.abs(d)}</text>`); }).join('');
 function adi() {
-  const st = F.st, pitch = (st.gam * 180 / Math.PI) + F.c.aoa - F.s.inc, bank = F.c.bank * 180 / Math.PI;
+  const st = F.st, pitch = (st.gam * 180 / Math.PI) + (F.c.aoa - F.s.inc) * Math.cos(F.c.bank), bank = F.c.bank * 180 / Math.PI;
   $('adiG').setAttribute('transform', `rotate(${(-bank).toFixed(2)}) translate(0 ${(clamp(pitch, -40, 40) * ADI_K).toFixed(2)})`);
   $('adiBank').setAttribute('transform', `rotate(${(-bank).toFixed(2)})`);
   const hd = ((st.psi * 180 / Math.PI) % 360 + 360) % 360; $('iHdg').textContent = 'HDG ' + String(Math.round(hd) % 360).padStart(3, '0') + '° ' + compass(hd);
@@ -2421,8 +2460,8 @@ function draw3D(rt) {
   p.position.set(st.x, st.h + yo + (p.userData.lift || 1.5), -st.y);
   F.gearT = clamp((F.gearT || 0) + (c.gear === false ? 1 : -1) * (F.lastRdt || 0.016) / 2, 0, 1); M.setGear(p, F.gearT);
   p.rotation.set(0, 0, 0); p.rotation.order = 'YXZ';
-  p.rotation.y = -st.psi; p.rotation.x = st.gam + (c.aoa - s_inc()) * Math.PI / 180; p.rotation.z = -c.bank;
-  M.animate(p, rt, st.fuel > 0 ? c.th : 0, { roll: (KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0), pitch: (KEYS.ArrowUp ? 1 : 0) - (KEYS.ArrowDown ? 1 : 0), yaw: ((KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0)) * 0.4 });
+  p.rotation.y = -st.psi; p.rotation.x = st.gam + (c.aoa - s_inc()) * Math.PI / 180 * Math.cos(c.bank); p.rotation.z = -c.bank;
+  M.animate(p, rt, st.fuel > 0 ? c.th : 0, { roll: (KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0), pitch: ((KEYS.ArrowUp ? 1 : 0) - (KEYS.ArrowDown ? 1 : 0)) * (pilot() ? -1 : 1), yaw: ((KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0)) * 0.4 });
   // shadow on the ground: fades out as you climb
   if (W3.shadow) { const agl = st.h - F.gnd, op = F.ces ? 0 : 0.32 * clamp(1 - agl / 150, 0, 1); W3.shadow.visible = op > 0.01;
     if (op > 0.01) { W3.shadow.material.opacity = op; W3.shadow.position.set(st.x, F.gnd + yo + 0.6, -st.y); W3.shadow.rotation.set(-Math.PI / 2, -st.psi, 0); W3.shadow.scale.set(G.build.span * 0.5 * Math.abs(Math.cos(c.bank)), F.s.F.len * 0.55, 1); } }
@@ -2855,7 +2894,7 @@ const DEMO_Q_LIMIT = 8;
 const GUIDE = [
   { tab: 'school', title: 'Earn money in Ground school', text: 'Answer 3 questions. Each right answer pays for plane parts.', done: () => Object.keys(G.qs).length >= 3 },
   { tab: 'hangar', title: 'Build your plane in the Hangar', text: 'Drag the wingspan slider and watch the numbers change: stall speed, range, take-off run.', done: () => !!G.guideBuilt },
-  { tab: 'missions', title: 'Fly your first hop', text: 'In Missions, pick the Valley hop (Halifax to Greenwood), press Fly, then Take off. W is throttle, hold ↑ to take off.', done: () => G.flights.length > 0 || !!(F && F.live) },
+  { tab: 'missions', title: 'Fly your first hop', text: 'In Missions, pick the Valley hop (Halifax to Greenwood), press Fly, then Take off. W is throttle, then pull back on ↓ to take off (↑ if you picked Simple controls).', done: () => G.flights.length > 0 || !!(F && F.live) },
 ];
 let guideOn = false;
 function maybeGuide(demo) {
