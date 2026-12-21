@@ -1554,10 +1554,11 @@ function endFlight(res, note) {
   const st = F.st, s = F.s, success = res === 'success';
   const usedL = (s.fuelKg - st.fuel) / P.FUEL_KG_PER_L;
   const fuelBill = charge(usedL * fuelPrice(G.build));
-  const rate = REPAIR[res] || (success && F.touch && F.touch.gearUp ? REPAIR.belly : 0); // reached the airport, but on the plane's belly
+  const rate = REPAIR[res] || (success && F.touch && F.touch.crash ? REPAIR.crash : success && F.touch && F.touch.gearUp ? REPAIR.belly : 0); // reached the airport, but on the plane's belly
   const repair = rate ? charge(Math.max(25, s.cost * rate)) : 0;
   F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L });
   const rec = { m: F.m.id, res, km: Math.round(st.dist / 1000), h: +(F.t / 3600).toFixed(2), fuel: Math.round(st.fuel / P.FUEL_KG_PER_L), used: Math.round(usedL), fuelBill, repair, hail: F.wx && F.wx.hail > 0 ? F.wx.hail : 0, wx: F.wx ? F.wx.sky + '/' + departId : '', b: describe(G.build), build: Object.assign({}, G.build), at: Date.now(), tr: thinLog(F.log, 30).map(p => [Math.round(p.d), Math.round(p.h), Math.round(p.v), Math.round(p.f)]) };
+  if (success) rec.land = F.touch ? (F.touch.crash ? 'crash' : F.touch.gearUp ? 'belly' : landGrade(F.touch)) : 'auto';
   NET.logFlight(rec);
   G.flights.push(rec); if (G.flights.length > 60) G.flights.splice(0, G.flights.length - 60);
   let bonus = 0;
@@ -1569,12 +1570,17 @@ function endFlight(res, note) {
     if (paced()) F.unlocked.push(Q_PER_FLIGHT + ' more Ground school questions');
     for (const m of ALLM) if (flightOpen(m) && !before.includes(m.id)) F.unlocked.push((m.hop ? 'the ' : 'the mission ') + m.name + (m.hop ? ' hop' : ''));
   }
+  // landing bonus: only for landing it yourself, and only the part above this flight's best landing so far
+  const grade = success ? landGrade(F.touch) : null;
+  F.landPay = 0;
+  if (grade) { G.landBest = G.landBest || {}; const prev = G.landBest[F.m.id] || 0; F.landPay = Math.max(0, LAND_PAY[grade] - prev); if (F.landPay) { G.landBest[F.m.id] = LAND_PAY[grade]; G.earned += F.landPay; } }
   if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
 }
 function touchText(t) {
-  if (!t) return 'The autopilot landed for you.';
+  if (!t) return 'The autopilot landed for you. Land it yourself next time for a landing bonus of up to ' + money(LAND_PAY.smooth) + '.';
+  if (t.crash) return 'But it was a crash landing (' + t.sink.toFixed(1) + ' m/s sink): you made it, so the flight counts, but the plane needs repairs. When you see "Cleared to land", slow down, lower the nose gently and touch down at under 3 m/s sink, or press L.';
   if (t.gearUp) return 'But the wheels were still up: a belly landing on the ' + (t.kind === 'runway' ? 'runway' : 'grass') + ', so the belly and propeller need repairs. Lower the gear (G) next time.';
   const q = t.sink < 1.5 ? 'A smooth landing' : t.sink < 3 ? 'A firm landing' : 'A hard landing';
   return q + ' (' + t.sink.toFixed(1) + ' m/s sink)' + (t.kind === 'grass' ? ' on the grass beside the runway: it worked, but grass is bumpy and the brakes grip less.' : ' on the runway.');
@@ -1596,9 +1602,9 @@ function showDebrief(res, note, bonus, rec) {
     wrong: `Wrong airport. Follow the magenta route and the orange beacon.`, quit: `Your parts are safe in the hangar.`,
   };
   const C = CAUSE[res];
-  $('dbBox').innerHTML = `<h2>${success ? 'Mission complete!' : esc(C.title)}</h2>
+  $('dbBox').innerHTML = `<h2>${success ? (F.touch && F.touch.crash ? 'Made it, with a crash landing' : 'Mission complete!') : esc(C.title)}</h2>
     ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">${ico('unlock')} Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${F.landPay ? ' Landing bonus: <b style="color:var(--sun)">+' + money(F.landPay) + '</b>.' : landGrade(F.touch) ? ' (No landing bonus: you already earned it on this flight. A smoother landing pays the difference.)' : ''}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">${ico('unlock')} Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
@@ -1836,6 +1842,9 @@ function freeTouchdown(surf) {
 }
 // A landing only counts after a real flight (at least a minute in the air), and only once the plane has stopped.
 const LAND_AFTER = 60;
+// Landing it yourself pays: the better the landing, the more. Each flight pays once per grade, so repeating a hop only pays for a better landing.
+const LAND_PAY = { smooth: 50, firm: 35, hard: 20 };
+const landGrade = t => !t || t.gearUp || t.crash ? null : t.sink < 1.5 ? 'smooth' : t.sink < 3 ? 'firm' : 'hard';
 function bounce() { const st = F.st; st.onGround = true; st.gam = 0; st.h = F.gnd; st.gnd = F.gnd; if (!F.events.has('bounce')) { F.events.add('bounce'); showWarn('amb', 'The wheels touched the runway again. Keep your speed up and hold ↑ to lift off.', 4); } }
 function startRollout(surf, sink) {
   const st = F.st, c = F.c; bounce(); F.rot = 0; c.aoa = F.s.inc; c.th = 0; F.ap = false; F.rolling = { at: F.t };
@@ -1951,6 +1960,8 @@ function stepFlight(rdt) {
       else if ((near && gentle || soft) && !gearUp) { startRollout(surf, sink); continue; }
       else if (near && gentle) endFlight(near === target() && isLastLeg() ? 'success' : 'wrong', near === target() ? '' : 'You landed at ' + near.name + '.');
       else if (soft) endFlight(gearUp ? 'belly' : 'field', 'You put it down in a field ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.');
+      // crashed at the airport after "Cleared to land": you got there, so the mission counts, but the plane needs repairs
+      else if (F.cleared && isLastLeg() && Math.hypot(st.x - target().x, st.y - target().y) < 6000) { F.touch = { kind: surf.kind, sink, gearUp, crash: true }; endFlight('success'); }
       else endFlight(st.fuel <= 0 ? 'fuel' : out.stalled ? 'stall' : 'crash', st.fuel <= 0 ? 'The engine stopped and the glide ran out ' + Math.round(Math.hypot(st.x - target().x, st.y - target().y) / 1000) + ' km from ' + target().name + '.' : ((F.hill = F.ces && sink < 4) ? 'You flew into rising ground (a hill or mountain).' : 'Impact at ' + Math.round(sink) + ' m/s descent.'));
       break;
     }
@@ -2030,7 +2041,7 @@ function hud() {
   else if (F.c.aoa > P.A_STALL - 2 && !st.onGround) live.push(['amb', 'Stall warning']);
   if (st.h > s.F.ceil) live.push(['red', 'No oxygen above ' + s.F.ceil + ' m: ' + Math.max(0, Math.round(120 - F.ceilT)) + ' s']);
   if (st.onGround && st.v > s.vStall * 1.15 && F.rot < Math.min(6, (P.A_STALL - 1.5 - s.inc) / 2)) live.push(['blu', 'Rotate: hold ↑ to lift off']);
-  const l = landable(); if (l) live.push(l === 'ok' ? ['blu', 'Cleared to land: press L'] : ['amb', l]);
+  const l = landable(); if (l === 'ok') F.cleared = true; if (l) live.push(l === 'ok' ? ['blu', 'Cleared to land: press L'] : ['amb', l]);
   $('landBtn').hidden = l !== 'ok';
   for (let i = warns.length - 1; i >= 0; i--) if (warns[i].until < now) warns.splice(i, 1);
   $('warn').innerHTML = live.concat(warns.map(w => [w.cls, w.text])).slice(0, 3).map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join('');
