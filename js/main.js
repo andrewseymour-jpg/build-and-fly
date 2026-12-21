@@ -213,7 +213,7 @@ function show(s) {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.s === s));
   if (s === 'hangar') { renderHangar(); mountStage(); }
   if (s === 'school') renderSchool();
-  if (s === 'missions') renderMissions();
+  if (s === 'missions') { boardSeen = {}; renderMissions(); }
   if (s === 'free') renderFree();
   if (s === 'class') renderClass();
   if (s === 'tunnel') TN.mount($('tnView')); else { TN.unmount(); $('tnFrom').hidden = true; }
@@ -421,13 +421,13 @@ function renderRecStrip() {
       const pb = !c.flown && myBest != null && better(v, myBest);
       const held = live && myBest != null && !vals.some(x => !better(myBest, x.v));
       let claim = false;
-      if (c.flown) tag = live ? (held ? '🏆 You hold the class record' : '#' + rank + ' of ' + n) : '';
-      else if (live && rank === 1 && (pb || myBest == null)) { tag = '🏆 Would set the class record'; claim = true; }
-      else if (held) { tag = '🏆 You hold the class record' + (pb ? ' · this beats it' : ''); claim = pb; }
+      if (c.flown) tag = live ? (held ? 'You hold the class record' : '#' + rank + ' of ' + n) : '';
+      else if (live && rank === 1 && (pb || myBest == null)) { tag = 'Would set the class record'; claim = true; }
+      else if (held) { tag = 'You hold the class record' + (pb ? ' · this beats it' : ''); claim = pb; }
       else if (live) { tag = 'Would be #' + rank + ' of ' + n + (pb ? ' · beats your best' : ''); claim = pb; }
       else if (pb) { tag = 'Beats your best'; claim = true; }
       else if (myBest == null) { tag = 'Fly it to set your first'; claim = true; }
-      if (tag.startsWith('🏆')) cls = 'top'; else if (pb) cls = 'pb';
+      if (/class record/.test(tag) && !/^#/.test(tag)) cls = 'top'; else if (pb) cls = 'pb';
       if (claim && !isSaved) claims.push(c.name);
     }
     const bestTxt = live ? (best ? `Class best ${c.fmt(best.v)} (${esc(best.n)})` : 'No classmate has a record yet') : '';
@@ -437,7 +437,7 @@ function renderRecStrip() {
   };
   const cats = allCats(), chs = cats.filter(c => c.ch), recs = cats.filter(c => !c.ch);
   const chAuto = chs.length && chs[0].ch.auto;
-  const rows = (chs.length ? `<h4 class="rsg">🎯 Design challenges <small class="dim">${chAuto ? 'new ones every Monday' : 'set by your teacher'}</small></h4>` + chs.map(row).join('') : '') + `<h4 class="rsg">Records</h4>` + recs.map(row).join('');
+  const rows = (chs.length ? `<h4 class="rsg">${ico('ch')} Design challenges <small class="dim">${chAuto ? 'new ones every Monday' : 'set by your teacher'}</small></h4>` + chs.map(row).join('') : '') + `<h4 class="rsg">Records</h4>` + recs.map(row).join('');
   const canSave = !s.problems.length && s.cost <= budget();
   let banner = '';
   if (s.problems.length) banner = '<p class="rsb dim">Fix the problems above to see where this design would rank.</p>';
@@ -448,17 +448,45 @@ function renderRecStrip() {
   const openNow = box.querySelector('.rsMore') ? box.querySelector('.rsMore').open : false;
   box.innerHTML = `<div class="rsh"><h3>Challenges and records</h3><small class="dim">${live ? 'where this design would rank in ' + esc(G.cls || 'your class') : 'how this design compares with your saved planes'}</small></div>${banner}<details class="rsMore"${openNow ? ' open' : ''}><summary>Show all ${cats.length} challenges and records</summary><div class="rsl">${rows}</div></details>`;
 }
+// Line icons (SVG) for the boards, notes and the departures board
+const ICO_P = {
+  overall: '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  ch: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  speed: '<path d="M4 7l6 5-6 5M12 7l6 5-6 5"/>',
+  range: '<path d="M3 17c4-9 14-9 18 0"/><path d="M3 17h18"/><circle cx="3" cy="17" r="1"/><circle cx="21" cy="17" r="1"/>',
+  alt: '<path d="M2 20l7-11 4 6 3-4 6 9z"/>',
+  value: '<path d="M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.5 0-4 1.3-4 3s2 2.5 4 3 4 1.4 4 3.5-1.7 3.5-4 3.5c-2 0-3.5-.8-4.5-2"/>',
+  econ: '<path d="M12 3c-3 5-6 8-6 12a6 6 0 0012 0c0-4-3-7-6-12z"/>',
+  course: '<ellipse cx="12" cy="12" rx="9" ry="5"/><ellipse cx="12" cy="12" rx="4" ry="2"/>',
+  fspeed: '<circle cx="12" cy="12" r="8"/><path d="M12 12l5-4"/>',
+  falt: '<path d="M12 21V5M7 10l5-5 5 5"/><path d="M4 21h16"/>',
+  fdist: '<path d="M4 18c3-8 5-12 8-12s5 4 8 12"/><path d="M4 18h2M18 18h2"/>',
+  roll: '<path d="M3 20h18M5 17l12-7"/><path d="M14 8l5 1-2 4"/>',
+  cup: '<path d="M7 4h10v4a5 5 0 01-10 0zM7 5H4v2a3 3 0 003 3M17 5h3v2a3 3 0 01-3 3M12 13v4M8 20h8"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  rain: '<path d="M7 15a4 4 0 010-8 5 5 0 019.6-1A4 4 0 0117 15z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+  storm: '<path d="M7 14a4 4 0 010-8 5 5 0 019.6-1A4 4 0 0117 14"/><path d="M13 11l-3 5h4l-3 5"/>',
+  dawn: '<path d="M3 18h18M7 18a5 5 0 0110 0M12 5v4M9 7l3-3 3 3M4.5 12.5l1.5 1M19.5 12.5l-1.5 1"/>',
+  dusk: '<path d="M3 18h18M7 18a5 5 0 0110 0M12 4v5M9 6l3 3 3-3M4.5 12.5l1.5 1M19.5 12.5l-1.5 1"/>',
+  moon: '<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
+  chart: '<path d="M4 4v16h16"/><path d="M7 15l4-5 3 3 5-6"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 017.5-2"/>',
+  plane: '<path d="M12 2v20M3 12l9-3 9 3M8 20l4-1 4 1"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+};
+const ico = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO_P[k] || ''}</svg>`;
 const CATS = [
-  { id: 'speed', how: 'More thrust, less drag: a big engine, short wings, a small tank, a pointed nose. Jets also gain from swept wings.', name: 'Top speed', icon: '⚡', fmt: v => Math.round(v).toLocaleString() + ' km/h', why: 'Fastest level flight at full throttle. Thrust has to beat drag, and drag grows with speed².' },
-  { id: 'range', how: 'Lots of fuel, little drag: long narrow wings, a big tank, a tail sized just right and the wing angle matched to cruise.', name: 'Longest range', icon: '🌎', fmt: v => Math.round(v).toLocaleString() + ' km', why: 'Furthest it can fly in still air on one tank, at its best altitude and speed.' },
-  { id: 'alt', how: 'A body with oxygen or a pressurized cabin, an engine that keeps its power in thin air, and enough wing to hold you up there.', name: 'Highest altitude', icon: '🏔', fmt: v => Math.round(v).toLocaleString() + ' m', why: 'Highest it can still climb, limited by the cabin\'s oxygen. Thin air means less lift and less engine power.' },
-  { id: 'value', how: 'Range for every dollar: cheap parts that go far, like a small engine with long wings and a big tank.', name: 'Best value', icon: '💰', fmt: v => v.toFixed(1) + ' km per $100', why: 'Range for the money: kilometres of range for every $100 the plane costs.' },
-  { id: 'econ', how: 'Kilometres per litre: a light plane, a thrifty engine and long, efficient wings.', name: 'Fuel sipper', icon: '⛽', fmt: v => v.toFixed(1) + ' km/L', why: 'Most kilometres per litre of fuel at its most efficient cruise.' },
-  { id: 'course', how: 'Fly the 12 rings in Free fly. You need a plane that turns and climbs well.', name: 'Ring course', icon: '⭕', fmt: v => fmtT(v), low: true, flown: true, min: 20, why: 'Fastest time through all 12 rings in Free fly, in game time (time-warp doesn\'t help). Tight turns reward nimble planes.' },
-  { id: 'fspeed', how: 'Fly it! Level off or climb gently at full throttle and hold it. A dive doesn\'t count. Thrust, low drag and thin air up high all help.', name: 'Fastest flown', icon: '🚀', fmt: v => Math.round(v).toLocaleString() + ' km/h', flown: true, min: 30, why: 'Fastest airspeed actually flown and held for 5 seconds without diving, in any flight.' },
-  { id: 'falt', how: 'Fly it! Climb until the plane can\'t climb any more. You need oxygen or a pressurized cabin above 4,000 m.', name: 'Highest flown', icon: '🎈', fmt: v => Math.round(v).toLocaleString() + ' m', flown: true, min: 50, why: 'Highest altitude actually reached in flight, in any flight.' },
-  { id: 'fdist', how: 'Fly it! The long missions and a plane that sips fuel. Free fly tops up your tank, so it doesn\'t count here.', name: 'Longest flight', icon: '🧭', fmt: v => Math.round(v).toLocaleString() + ' km', flown: true, min: 1, why: 'Furthest flown in one mission or hop, on one tank of fuel you paid for.' },
-  { id: 'roll', how: 'Lots of thrust for the weight and big wings, so it reaches lift-off speed quickly.', name: 'Shortest take-off', icon: '🛫', fmt: v => Math.round(v) + ' m', low: true, why: 'Shortest ground run to lift off. Big wings and lots of thrust for the weight win here.' },
+  { id: 'speed', how: 'More thrust, less drag: a big engine, short wings, a small tank, a pointed nose. Jets also gain from swept wings.', name: 'Top speed', icon: ico('speed'), fmt: v => Math.round(v).toLocaleString() + ' km/h', why: 'Fastest level flight at full throttle. Thrust has to beat drag, and drag grows with speed².' },
+  { id: 'range', how: 'Lots of fuel, little drag: long narrow wings, a big tank, a tail sized just right and the wing angle matched to cruise.', name: 'Longest range', icon: ico('range'), fmt: v => Math.round(v).toLocaleString() + ' km', why: 'Furthest it can fly in still air on one tank, at its best altitude and speed.' },
+  { id: 'alt', how: 'A body with oxygen or a pressurized cabin, an engine that keeps its power in thin air, and enough wing to hold you up there.', name: 'Highest altitude', icon: ico('alt'), fmt: v => Math.round(v).toLocaleString() + ' m', why: 'Highest it can still climb, limited by the cabin\'s oxygen. Thin air means less lift and less engine power.' },
+  { id: 'value', how: 'Range for every dollar: cheap parts that go far, like a small engine with long wings and a big tank.', name: 'Best value', icon: ico('value'), fmt: v => v.toFixed(1) + ' km per $100', why: 'Range for the money: kilometres of range for every $100 the plane costs.' },
+  { id: 'econ', how: 'Kilometres per litre: a light plane, a thrifty engine and long, efficient wings.', name: 'Fuel sipper', icon: ico('econ'), fmt: v => v.toFixed(1) + ' km/L', why: 'Most kilometres per litre of fuel at its most efficient cruise.' },
+  { id: 'course', how: 'Fly the 12 rings in Free fly. You need a plane that turns and climbs well.', name: 'Ring course', icon: ico('course'), fmt: v => fmtT(v), low: true, flown: true, min: 20, why: 'Fastest time through all 12 rings in Free fly, in game time (time-warp doesn\'t help). Tight turns reward nimble planes.' },
+  { id: 'fspeed', how: 'Fly it! Level off or climb gently at full throttle and hold it. A dive doesn\'t count. Thrust, low drag and thin air up high all help.', name: 'Fastest flown', icon: ico('fspeed'), fmt: v => Math.round(v).toLocaleString() + ' km/h', flown: true, min: 30, why: 'Fastest airspeed actually flown and held for 5 seconds without diving, in any flight.' },
+  { id: 'falt', how: 'Fly it! Climb until the plane can\'t climb any more. You need oxygen or a pressurized cabin above 4,000 m.', name: 'Highest flown', icon: ico('falt'), fmt: v => Math.round(v).toLocaleString() + ' m', flown: true, min: 50, why: 'Highest altitude actually reached in flight, in any flight.' },
+  { id: 'fdist', how: 'Fly it! The long missions and a plane that sips fuel. Free fly tops up your tank, so it doesn\'t count here.', name: 'Longest flight', icon: ico('fdist'), fmt: v => Math.round(v).toLocaleString() + ' km', flown: true, min: 1, why: 'Furthest flown in one mission or hop, on one tank of fuel you paid for.' },
+  { id: 'roll', how: 'Lots of thrust for the weight and big wings, so it reaches lift-off speed quickly.', name: 'Shortest take-off', icon: ico('roll'), fmt: v => Math.round(v) + ' m', low: true, why: 'Shortest ground run to lift off. Big wings and lots of thrust for the weight win here.' },
 ];
 // ---------- Class settings from the teacher: weather and design challenges ----------
 let CLS = null, unCls = null, wxSig = '';
@@ -533,7 +561,7 @@ function chFail(c, b) {
 }
 // records and challenges as one list of categories; key is the number from P.records that ranks it
 function allCats() {
-  const ch = challenges().map(c => { const cat = CATS.find(x => x.id === c.metric); return { id: 'ch:' + c.id, key: c.metric, ch: c, icon: '🎯', name: chTitle(c), fmt: cat.fmt, low: cat.low, how: cat.how, why: cat.why, ok: b => !chFail(c, b) }; });
+  const ch = challenges().map(c => { const cat = CATS.find(x => x.id === c.metric); return { id: 'ch:' + c.id, key: c.metric, ch: c, icon: ico('ch'), name: chTitle(c), fmt: cat.fmt, low: cat.low, how: cat.how, why: cat.why, ok: b => !chFail(c, b) }; });
   return ch.concat(CATS.map(c => Object.assign({ key: c.id }, c)));
 }
 function watchClassSettings() {
@@ -750,7 +778,7 @@ function renderSchool() {
   else if (DEMO && demoQs >= DEMO_Q_LIMIT) { box.innerHTML = `<div class="qcard"><h2>That's the end of the demo questions</h2><p>In the full game there are ${QS.length} questions, and your teacher sees what you learn. Ask your teacher for your class code to keep going.</p><button class="go" id="demoSign">Sign in</button></div>`; }
   else if (!answered && curQ && qLeft() <= 0) {
     const nf = nextFlight();
-    box.innerHTML = `<div class="qcard qlock"><div class="meta"><span>Round done</span></div><h2>✈ Time to fly!</h2>
+    box.innerHTML = `<div class="qcard qlock"><div class="meta"><span>Round done</span></div><h2>Time to fly!</h2>
       <p>You've used this round of questions. Put that money to work: build a plane and finish a flight.</p>
       <ul><li>Each flight you finish for the first time opens <b>${Q_PER_FLIGHT} more questions</b>.</li><li>Each new day you play adds <b>${Q_PER_DAY} more</b>.</li></ul>
       ${nf ? `<p>Next up: <b>${esc(nf.name)}</b> (${nf.legs.map(a => esc(AIR[a].name)).join(' → ')}, ${Math.round(nf.km)} km).</p>` : ''}
@@ -776,7 +804,7 @@ function qRound() {
   const el = $('qRound'); if (!el) return;
   if (!paced()) { el.hidden = true; return; }
   el.hidden = false; const left = qLeft(), all = Math.max(1, Math.min(qAllow(), left + 12));
-  el.innerHTML = `<h3>This round</h3><div class="meter"><i style="width:${100 * left / all}%"></i></div><p class="dim">${left ? `<b style="color:#fff">${left}</b> question${left === 1 ? '' : 's'} left. ` : 'No questions left. '}Finish a new flight for ${Q_PER_FLIGHT} more.</p>`;
+  el.innerHTML = `<h3>This round</h3><div class="meter"><i style="width:${100 * left / all}%"></i></div><p class="dim">${left ? `<b style="color:var(--ink)">${left}</b> question${left === 1 ? '' : 's'} left. ` : 'No questions left. '}Finish a new flight for ${Q_PER_FLIGHT} more.</p>`;
 }
 const mult = () => G.streak >= 5 ? 1.5 : G.streak >= 3 ? 1.25 : 1;
 // Which wind tunnel part shows a question's idea: keywords in the question, its explanation and its answer first,
@@ -895,11 +923,37 @@ $('brief').addEventListener('click', e => {
   const mp = e.target.closest('[data-map]'); if (mp) { setMapPref(mp.dataset.map); renderBrief(); }
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('brief').classList.contains('on')) { e.preventDefault(); e.stopImmediatePropagation(); closeBrief(); } }, true);
+// Split-flap animation: each changed letter flips through the alphabet before it settles
+let boardSeen = {}, flapRaf = 0;
+const FLAP_ABC = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+function flapBoard() {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, cells = [];
+  document.querySelectorAll('#mlist .fl').forEach((el, row) => {
+    const k = el.dataset.k, t = el.dataset.t, was = boardSeen[k];
+    boardSeen[k] = t;
+    if (was === t || reduce) return;
+    [...el.children].forEach((c, i) => { const ch = t[i]; if (was && was[i] === ch) return; cells.push({ c, ch, n: 3 + ((i * 7 + row * 3) % 6), at: performance.now() + row * 22 + i * 14 }); });
+  });
+  if (!cells.length) return;
+  cancelAnimationFrame(flapRaf);
+  const step = now => {
+    let busy = false;
+    for (const x of cells) {
+      if (x.n < 0 || now < x.at) { busy = busy || x.n >= 0; continue; }
+      busy = true; x.at = now + 55;
+      x.c.textContent = x.n ? FLAP_ABC[1 + Math.floor(Math.random() * (FLAP_ABC.length - 1))] : (x.ch === ' ' ? '\u00a0' : x.ch);
+      x.c.classList.remove('f'); void x.c.offsetWidth; x.c.classList.add('f');
+      x.n--;
+    }
+    if (busy) flapRaf = requestAnimationFrame(step);
+  };
+  flapRaf = requestAnimationFrame(step);
+}
 function renderMissions() {
   renderTop();
   const cv = $('chart'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   // fit the region from Toronto to Cape Breton, or just the Maritimes for a short hop
-  const hopSel = mTab !== 'long';
+  const hopSel = !!(missionOf(selMission) || {}).hop;
   const [lw, le, ls, ln] = hopSel ? [-67.6, -59.4, 43.2, 47.6] : [-81.5, -59, 42.3, 49.5];
   const sx = W / ((le - lw) * KX), sy = H / ((ln - ls) * KY), k = Math.min(sx, sy);
   const ox = (W - (le - lw) * KX * k) / 2, oy = (H - (ln - ls) * KY * k) / 2;
@@ -918,34 +972,39 @@ function renderMissions() {
     const sel = mm.id === selMission, col = mm.hop ? '#0f7f8f' : '#c2187f';
     ctx.strokeStyle = sel ? col : col + (mm.hop ? '66' : '55'); ctx.lineWidth = sel ? 6 : mm.hop ? 2.5 : 3; ctx.stroke();
   });
-  ctx.font = '700 26px "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle';
+  ctx.font = '700 26px B612, sans-serif'; ctx.textBaseline = 'middle';
   Object.values(AIR).forEach(a => { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = '#0b2533'; ctx.textAlign = a.la || 'left'; ctx.fillText(a.name, x + (a.lx || 12), y + (a.ly || -14)); ctx.textAlign = 'left'; });
   const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">The arrow shows where the wind blows to.</small></span></div>`;
   loadHopBests();
   const s = P.stats(G.build), rOf = mm => est && estKey === keyOf(G.build) ? reachOf(mm) : null;
-  const hopsOn = mTab !== 'long';
-  const tabsRow = `<div class="mtabs"><button data-mt="hops" aria-pressed="${hopsOn}">Short hops <small>${HOPS.length} · 20 to 60 min</small></button><button data-mt="long" aria-pressed="${!hopsOn}">Road to Toronto <small>${MISSIONS.length} · one at a time</small></button></div>`;
-  const lockedCard = (mm, why) => `<div class="mission locked ${mm.hop ? 'hop' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)} <small>${mm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(mm.km).toLocaleString()} km</small></h3><span class="st lock">🔒 ${esc(why)}</span></div></div>`;
-  const hopCards = `<p class="dim mnote">Race your classmates' ghosts. Each first finish pays ${money(HOP_BONUS)}.</p>` + HOPS.map(mm => {
-    const done = G.done.includes(mm.id), r = rOf(mm);
-    if (DEMO && !DEMO_MISSIONS.has(mm.id)) return lockedCard(mm, 'Sign in to fly this hop');
-    if (!DEMO && !flightOpen(mm)) return lockedCard(mm, lockReason(mm));
-    const canFly = !s.problems.length && s.cost <= budget();
-    const mine = (G.hopBest || {})[mm.id], cb = hopBests[mm.id];
-    const times = [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ');
-    return `<div class="mission hop ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)} <small>${esc(AIR[mm.legs[0]].name)} → ${esc(AIR[mm.legs[1]].name)}</small></h3><p>${Math.round(mm.km)} km · ${esc(mm.blurb)}</p>
-      <span class="st ${done ? 'ok' : ''}">${done ? '✓ Done' : 'First finish pays ' + money(HOP_BONUS)}${r && !r.ok ? ' · Your plane: ' + esc(r.text) : ''}${times ? ' · ' + times : ''}</span></div>
-      <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
-  }).join('');
-  const longCards = MISSIONS.map((mm, i) => {
-    const unlocked = !DEMO && flightOpen(mm), done = G.done.includes(mm.id), r = rOf(mm);
-    if (!unlocked) return lockedCard(mm, DEMO ? 'Sign in for the long missions' : lockReason(mm));
-    const canFly = !s.problems.length && s.cost <= budget();
-    return `<div class="mission ${mm.id === selMission ? 'sel' : ''}" data-m="${mm.id}"><div><h3>${esc(mm.name)}</h3><p>${Math.round(mm.km).toLocaleString()} km · ${esc(mm.blurb)}</p>
-      <span class="st ${done ? 'ok' : ''}">${done ? '✓ Completed' : r ? (r.ok ? 'Your plane should make it (' + esc(r.text) + ')' : 'Your plane: ' + esc(r.text)) : 'Checking your plane…'}${!done ? ' · first finish pays ' + money(MISSION_BONUS) : ''}</span></div>
-      <button class="go" data-fly="${mm.id}" ${canFly ? '' : 'disabled'}>Fly</button></div>`;
-  }).join('');
-  $('mlist').innerHTML = wxRow + tabsRow + (hopsOn ? hopCards : longCards) + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
+  // The departures board: every hop and mission on one split-flap board, like an old airport
+  const rows = [], codes = {};
+  HOPS.forEach((mm, i) => codes[mm.id] = 'BF' + (101 + i)); MISSIONS.forEach((mm, i) => codes[mm.id] = 'BF' + (201 + i));
+  const isOpen = mm => DEMO ? (mm.hop && DEMO_MISSIONS.has(mm.id)) : flightOpen(mm);
+  let boarding = null;
+  for (const mm of HOPS.concat(MISSIONS)) if (!boarding && isOpen(mm) && !G.done.includes(mm.id)) boarding = mm.id;
+  const stat = mm => G.done.includes(mm.id) ? ['ARRIVED', 'arr'] : !isOpen(mm) ? ['CLOSED', 'cl'] : mm.id === boarding ? ['BOARDING', 'brd'] : ['OPEN', 'op'];
+  const flaps = (key, txt, n) => { txt = String(txt).toUpperCase().padEnd(n).slice(0, n); return `<span class="fl" data-k="${key}" data-t="${esc(txt)}">${[...txt].map(ch => `<i>${ch === ' ' ? '&nbsp;' : esc(ch)}</i>`).join('')}</span>`; };
+  const shortTo = a => ({ 'Charlottetown': 'CHARLOTTETWN', 'Québec City': 'QUEBEC CITY' })[a.name] || a.name.replace('é', 'E');
+  const line = mm => { const [st, sc] = stat(mm), to = AIR[mm.legs[mm.legs.length - 1]];
+    return `<button class="drow ${sc}${mm.id === selMission ? ' sel' : ''}" data-m="${mm.id}" aria-label="${esc(codes[mm.id] + ', ' + mm.name + ', ' + AIR[mm.legs[0]].name + ' to ' + to.name + ', ' + Math.round(mm.km) + ' km, ' + st.toLowerCase())}">${flaps(mm.id + 'c', codes[mm.id], 5)}${flaps(mm.id + 'f', mm.legs[0], 3)}${flaps(mm.id + 't', shortTo(to), 12)}${flaps(mm.id + 'k', String(Math.round(mm.km)).padStart(4), 4)}${flaps(mm.id + 's', st, 8)}</button>`; };
+  const board = `<div class="dep" role="group" aria-label="Departures board"><div class="depHead"><span class="depT">${ico('plane')} Departures</span><span class="depClock">${hhmm(new Date().getHours() + new Date().getMinutes() / 60)}</span></div>
+    <div class="dcols" aria-hidden="true"><span>Flight</span><span>From</span><span>To</span><span>Km</span><span>Status</span></div>
+    <div class="dsec">Short hops · 20 to 60 min · race the class ghosts</div>${HOPS.map(line).join('')}
+    <div class="dsec">Road to Toronto · one at a time</div>${MISSIONS.map(line).join('')}</div>`;
+  // the selected flight, in plain words
+  const sm = missionOf(selMission) || HOPS[0], [sst] = stat(sm), done = G.done.includes(sm.id), open = isOpen(sm), r = rOf(sm);
+  const canFly = !s.problems.length && s.cost <= budget();
+  const mine = (G.hopBest || {})[sm.id], cb = hopBests[sm.id];
+  const times = sm.hop ? [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ') : '';
+  const lockWhy = DEMO ? (sm.hop ? 'Sign in to fly this hop.' : 'Sign in for the long missions.') : lockReason(sm);
+  const detail = `<div class="dsel"><div class="dselH"><span class="dcode">${codes[sm.id]}</span><h3>${esc(sm.name)}</h3><span class="dst ${stat(sm)[1]}">${sst}</span></div>
+    <p class="droute">${sm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(sm.km).toLocaleString()} km</p><p>${esc(sm.blurb)}</p>
+    ${open ? `<p class="st ${done ? 'ok' : ''}">${done ? (sm.hop ? 'Done' : 'Completed') : 'First finish pays ' + money(sm.hop ? HOP_BONUS : MISSION_BONUS)}${r ? ' · ' + (r.ok ? (sm.hop ? '' : 'Your plane should make it: ') + esc(r.text) : 'Your plane: ' + esc(r.text)) : ''}${times ? ' · ' + times : ''}</p>
+    <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
+  $('msel').innerHTML = detail + wxRow;
+  $('mlist').innerHTML = board + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
+  flapBoard();
   if (briefId && $('brief').classList.contains('on') && !briefR) renderBrief();
   scheduleEstimate();
 }
@@ -974,9 +1033,10 @@ function listClick(e) {
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
   if (e.target.closest('[data-spot]')) return openSpotMap();
   const g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto);
-  const c = e.target.closest('.mission[data-m]'); if (c) { selMission = c.dataset.m; renderMissions(); }
+  const c = e.target.closest('.mission[data-m],.drow[data-m]'); if (c) { selMission = c.dataset.m; renderMissions(); }
 }
 $('mlist').addEventListener('click', listClick);
+$('msel').addEventListener('click', listClick);
 $('flist').addEventListener('click', listClick);
 
 // ---------- Class: leaderboard for everyone, results table for the teacher ----------
@@ -1044,7 +1104,7 @@ function checkRanks(quiet) {
   const show = notes.filter(n => !n.quiet || !rankNoteT[n.c.id] || performance.now() - rankNoteT[n.c.id] > 60000);
   if (show.length > 2) { // a new plane lands on lots of boards at once: one note, not a stack
     const best = show.map(n => ({ n, r: now[n.c.id].r })).sort((a, b) => a.r - b.r);
-    rankNote({ id: 'many', icon: '🏆', name: 'On ' + show.length + ' leaderboards' }, best.slice(0, 6).map(x => `<span title="${esc(x.n.c.name)}">${x.n.c.icon} <b>#${x.r}</b></span>`).join(' &nbsp;') + (show.length > 6 ? ' …' : '') + '<br>See them in the Class tab.');
+    rankNote({ id: 'many', icon: ico('cup'), name: 'On ' + show.length + ' leaderboards' }, best.slice(0, 6).map(x => `<span class="rnI" title="${esc(x.n.c.name)}">${x.n.c.icon}<b>#${x.r}</b></span>`).join(' ') + (show.length > 6 ? ' …' : '') + '<br>See them in the Class tab.');
   } else show.forEach(n => rankNote(n.c, n.t));
 }
 const rankNoteT = {};
@@ -1082,7 +1142,7 @@ function planform(b, s) {
     <path d="M${-half} ${wy + half * sw} L0 ${wy} L${half} ${wy + half * sw} L${half} ${wy + half * sw + c} L0 ${wy + c} L${-half} ${wy + half * sw + c} Z" fill="${col}" stroke="#0b2533" stroke-width="${W / 150}"/>
     <path d="M${-tS / 2} ${ty} L${tS / 2} ${ty} L${tS / 2} ${ty + tc} L${-tS / 2} ${ty + tc} Z" fill="${col}" stroke="#0b2533" stroke-width="${W / 150}"/>
     <path d="M0 0 Q${wid / 2} ${len * nose * 0.5} ${wid / 2} ${len * nose} L${wid / 3} ${len} L${-wid / 3} ${len} L${-wid / 2} ${len * nose} Q${-wid / 2} ${len * nose * 0.5} 0 0 Z" fill="#f4f7f9" stroke="#0b2533" stroke-width="${W / 150}"/>
-    <line x1="${-half}" x2="${half}" y1="${-H * 0.04}" y2="${-H * 0.04}" stroke="#ffd23f" stroke-width="${W / 200}"/><text x="0" y="${-H * 0.06}" fill="#ffd23f" font-size="${W / 22}" text-anchor="middle">${b.span} m</text></svg>`;
+    <line x1="${-half}" x2="${half}" y1="${-H * 0.04}" y2="${-H * 0.04}" stroke="#1d5d95" stroke-width="${W / 200}"/><text x="0" y="${-H * 0.06}" fill="#1d5d95" font-size="${W / 22}" text-anchor="middle">${b.span} m</text></svg>`;
 }
 function openSpec(c, x) {
   if (!x || !x.b) return;
@@ -1090,7 +1150,7 @@ function openSpec(c, x) {
   const row = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
   const noseT = s.nose >= 0.7 ? 'long and pointed' : s.nose <= 0.3 ? 'short and blunt' : 'standard';
   const tailT = s.tailK >= 1.15 ? 'large (' + Math.round(s.tailK * 100) + ' %)' : s.tailK <= 0.85 ? 'small (' + Math.round(s.tailK * 100) + ' %)' : 'standard';
-  $('specBox').innerHTML = `<div class="spHead"><div><h2 style="margin:0">${c.icon} ${esc(x.n)}${x.me ? ' (you)' : ''}</h2><p class="dim" style="margin:2px 0 0">${esc(c.name)}: <b style="color:var(--sun)">${esc(c.fmt(x.v))}</b>${x.plane ? ' · "' + esc(x.plane) + '"' : ''}</p></div><button id="specX" aria-label="Close">✕</button></div>
+  $('specBox').innerHTML = `<div class="spHead"><div><h2 style="margin:0" class="icoH">${c.icon} ${esc(x.n)}${x.me ? ' (you)' : ''}</h2><p class="dim" style="margin:2px 0 0">${esc(c.name)}: <b style="color:var(--sun)">${esc(c.fmt(x.v))}</b>${x.plane ? ' · "' + esc(x.plane) + '"' : ''}</p></div><button id="specX" aria-label="Close">✕</button></div>
     <div class="spGrid">${planform(b, s)}
     <div><h4>The design</h4><div class="spRows">${row('Body', esc(s.F.name))}${row('Engine', esc(s.E.name))}${row('Wingspan', b.span + ' m')}${row('Wing chord', b.chord + ' m')}${row('Wing area', s.S.toFixed(1) + ' m²')}${row('Aspect ratio', s.AR.toFixed(1))}${row('Wing angle', fmtInc(s.inc))}${row('Sweep', Math.round(s.sweep) + '°')}${row('Nose', noseT)}${row('Tail', tailT)}${row('Fuel tank', s.T.L + ' L')}${row('Autopilot', b.ap ? 'yes' : 'no')}</div>
     <h4>What it can do</h4><div class="spRows">${row('Cost', money(s.cost))}${row('Take-off weight', Math.round(s.mtow).toLocaleString() + ' kg')}${row('Stall speed', Math.round(s.vStall * 3.6) + ' km/h')}${r.speed ? row('Top speed', r.speed.toLocaleString() + ' km/h') : ''}${r.range ? row('Range', r.range.toLocaleString() + ' km') : ''}${r.alt ? row('Ceiling', r.alt.toLocaleString() + ' m') : ''}${r.econ ? row('Fuel economy', r.econ + ' km/L') : ''}${r.roll ? row('Take-off run', r.roll + ' m') : ''}</div></div></div>
@@ -1101,30 +1161,34 @@ const closeSpec = () => $('spec').classList.remove('on');
 $('classBox').addEventListener('keydown', e => { const sp = e.target.closest && e.target.closest('[data-spec]'); if (sp && lbCur && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openSpec(lbCur.c, lbCur.list[+sp.dataset.spec]); } });
 $('spec').addEventListener('click', e => { if (e.target.id === 'spec' || e.target.id === 'specX') closeSpec(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('spec').classList.contains('on')) { e.stopPropagation(); closeSpec(); } }, true);
-const medal = i => ['🥇', '🥈', '🥉'][i] || String(i + 1);
 function leaderboardsPanel(hasSave) {
   const cats = allCats(), chs = cats.filter(c => c.ch), recs = cats.filter(c => !c.ch && !c.flown), flown = cats.filter(c => c.flown);
   if (lbTab !== 'overall' && !cats.some(c => c.id === lbTab)) lbTab = 'overall';
-  const tab = (id, label, title, extra) => `<button class="lbt${extra || ''}" data-lb="${esc(id)}" role="tab" aria-selected="${lbTab === id}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
-  const tabs = `<div class="lbtabs" role="tablist" aria-label="Leaderboards">
-    <div class="lbg">${tab('overall', '🏁 Overall')}</div>
-    ${chs.length ? `<div class="lbg"><span class="lbh">This week's challenges</span>${chs.map(c => tab(c.id, '🎯 ' + esc(c.name), c.name, ' ch')).join('')}</div>` : ''}
-    <div class="lbg"><span class="lbh">Design records</span>${recs.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div>
-    <div class="lbg"><span class="lbh">Flown records</span>${flown.map(c => tab(c.id, c.icon + ' ' + esc(c.name), c.why)).join('')}</div></div>`;
+  const ovRows = boardRows.filter(r => !G.cls || r.cls === G.cls).sort((a, b) => (b.top - a.top) || (b.earned - a.earned));
+  const mine = myRecords(), lists = {};
+  const myRank = c => { const l = lists[c.id] = lists[c.id] || lbList(c, mine), i = l.findIndex(x => x.me); return i < 0 ? null : tieRank(c, l, l[i].v); };
+  const ovMe = ovRows.findIndex(r => r.n === G.name);
+  const ix = (id, icon, name, r, title) => `<button class="ix" data-lb="${esc(id)}" role="tab" aria-selected="${lbTab === id}"${title ? ` title="${esc(title)}"` : ''}>${icon}<span class="ixn">${esc(name)}</span><span class="me">${r ? '#' + r : '–'}</span></button>`;
+  const index = `<aside class="lbIdx" role="tablist" aria-label="Leaderboards">
+    <h4>Class</h4>${ix('overall', ico('overall'), 'Overall', ovMe < 0 ? null : ovMe + 1)}
+    ${chs.length ? `<h4>This week</h4>${chs.map(c => ix(c.id, c.icon, c.name, myRank(c), c.name)).join('')}` : ''}
+    <h4>Design records</h4>${recs.map(c => ix(c.id, c.icon, c.name, myRank(c), c.why)).join('')}
+    <h4>Flown records</h4>${flown.map(c => ix(c.id, c.icon, c.name, myRank(c), c.why)).join('')}</aside>`;
   let body;
   if (lbTab === 'overall') {
-    const rows = boardRows.filter(r => !G.cls || r.cls === G.cls).sort((a, b) => (b.top - a.top) || (b.earned - a.earned));
-    body = `<h3 class="lbtitle">🏁 Overall</h3><p class="dim lbwhy">Who has flown the furthest. Ties go to whoever has earned the most from Ground school and flights.</p>` + (hasSave ? (rows.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th>Furthest mission</th><th class="num">Earned</th><th class="num">Accuracy</th></tr></thead><tbody>${rows.map((r, i) => `<tr${r.n === G.name ? ' class="me"' : ''}><td>${medal(i)}</td><td><b>${esc(r.n)}</b></td><td>${esc(r.top ? MISSIONS[r.top - 1].name : 'none yet')}</td><td class="num">${money(r.earned || 0)}</td><td class="num">${esc(r.acc || 0)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="dim">Nobody on the board yet.</p>') : '<p class="dim">The class leaderboard needs the class link with saving turned on. The plane record tabs still show your own best.</p>');
+    lbCur = null;
+    body = `<span class="kind">Class</span><h2 class="lbtitle">Overall</h2><p class="lbwhy">Who has flown the furthest. Ties go to whoever has earned the most from Ground school and flights.</p>` + (hasSave ? (ovRows.length ? `<div class="strips ov"><div class="head"><span>No.</span><span>Pilot</span><span>Furthest mission</span><span class="r">Earned</span><span class="r">Accuracy</span></div>${ovRows.map((r, i) => `<div class="strip${i === 0 ? ' p1' : ''}${r.n === G.name ? ' me' : ''}"><span class="rk">${i + 1}</span><span class="pl">${esc(r.n)}</span><span class="pn">${esc(r.top ? MISSIONS[r.top - 1].name : 'none yet')}</span><span class="v">${money(r.earned || 0)}</span><span class="v sm">${esc(r.acc || 0)} %</span></div>`).join('')}</div>` : '<p class="dim">Nobody on the board yet.</p>') : '<p class="dim">The class leaderboard needs the class link with saving turned on. The plane record boards still show your own best.</p>');
   } else {
-    const c = cats.find(x => x.id === lbTab), list = lbList(c), me = list.findIndex(x => x.me);
+    const c = cats.find(x => x.id === lbTab), list = lists[c.id] || lbList(c, mine), me = list.findIndex(x => x.me);
     lbCur = { c, list };
     const enter = c.id === 'course' ? 'Fly the 12 rings in Free fly to get on this board.' : c.id === 'fdist' ? 'Finish part of any mission or hop to get on this board.' : c.flown ? 'Take off in any flight to get on this board.' : c.ch ? 'Fly a plane that fits the rules (any flight counts) to get on this board.' : 'Fly any plane to get on this board: it counts as soon as it lifts off.';
-    body = `<h3 class="lbtitle">${c.icon} ${esc(c.name)}</h3><p class="dim lbwhy">${esc(c.why)}${c.low ? ' Lower is better.' : ''}</p>
+    const kind = c.ch ? 'This week\'s challenge' : c.flown ? 'Flown record' : 'Design record';
+    body = `<span class="kind">${kind}</span><h2 class="lbtitle">${esc(c.name)}</h2><p class="lbwhy">${esc(c.why)}${c.low ? ' Lower is better.' : ''}</p>
       <details class="lbhow"><summary>How to do well</summary><p>${esc(c.how)}</p></details>
-      ${list.length ? `<div class="scroll"><table class="lbtable"><thead><tr><th>#</th><th>Pilot</th><th class="num">${esc(c.name)}</th><th>Plane</th></tr></thead><tbody>${list.map((x, i) => `<tr class="spec${x.me ? ' me' : ''}" data-spec="${i}" tabindex="0" title="See this plane's specs"><td>${medal(tieRank(c, list, x.v) - 1)}</td><td><b>${esc(x.n)}</b>${x.me ? ' <small>(you)</small>' : ''}</td><td class="num v">${esc(c.fmt(x.v))}</td><td><small>${x.plane ? '"' + esc(x.plane) + '" · ' : ''}${esc(buildLabel(x.b))}</small> <span class="specGo">Specs ›</span></td></tr>`).join('')}</tbody></table></div><p class="dim" style="font-size:13px;margin:6px 0 0">Click a plane to see the design that got it there.</p>` : '<p class="dim">Nobody on this board yet.</p>'}
-      <p class="mine${me < 0 ? ' dim' : ''}">${me < 0 ? enter : `You're <b>#${tieRank(c, list, list[me].v)}</b> of ${list.length}.${me > 0 ? (c.fmt(list[me - 1].v) === c.fmt(list[me].v) ? ` Tied with ${esc(list[me - 1].n)}.` : ` ${esc(list[me - 1].n)} is ahead by ${esc(c.fmt(Math.abs(list[me - 1].v - list[me].v)))}.`) : ' Top of the class!'}`}</p>`;
+      ${list.length ? `<div class="strips"><div class="head"><span>No.</span><span>Pilot</span><span class="r">${c.id === 'course' ? 'Time' : esc(c.fmt(0).replace(/^[\d.,:\s–-]+/, ''))}</span><span>Plane</span><span></span></div>${list.map((x, i) => { const rk = tieRank(c, list, x.v); return `<div class="strip spec${rk === 1 ? ' p1' : ''}${x.me ? ' me' : ''}" data-spec="${i}" tabindex="0" role="button" title="See this plane's specs"><span class="rk">${rk}</span><span class="pl">${esc(x.n)}</span><span class="v">${esc(c.fmt(x.v))}</span><span class="pn">${x.plane ? '“' + esc(x.plane) + '” · ' : ''}${esc(buildLabel(x.b))}</span><span class="specGo">SPECS</span></div>`; }).join('')}</div>` : '<p class="dim">Nobody on this board yet.</p>'}
+      <p class="mine${me < 0 ? ' dim' : ''}">${me < 0 ? enter : `<b>You're #${tieRank(c, list, list[me].v)} of ${list.length}.</b> ${me > 0 ? (c.fmt(list[me - 1].v) === c.fmt(list[me].v) ? `Tied with ${esc(list[me - 1].n)}.` : `${esc(list[me - 1].n)} is ahead by ${esc(c.fmt(Math.abs(list[me - 1].v - list[me].v)))}.`) : 'Top of the class!'}`}</p>`;
   }
-  return `<div class="panel lb"><h2 style="margin-bottom:4px">Leaderboards</h2><p class="dim" style="margin:0 0 10px">Pick a board. Every plane you fly counts as soon as it lifts off, and so do saved planes. Design records are worked out from the design with the game's physics; flown records are what actually happened in the air.</p>${tabs}<div class="lbbody" role="tabpanel">${body}</div></div>`;
+  return `<div class="panel lb"><div class="lbHead"><h2>Leaderboards</h2><p class="dim">Every plane you fly counts as soon as it lifts off, and so do saved planes. Design records are worked out from the design; flown records are what actually happened in the air. Click a plane for its specs.</p></div><div class="lbWrap">${index}<section class="lbBoard" role="tabpanel">${body}</section></div></div>`;
 }
 function accountPanel() {
   if (!NET.classLogin || !netReady) return '';
@@ -1391,7 +1455,7 @@ function drawGround(m) {
   const sc = Wd / 4096;
   drawGeo(ctx, proj, { W: Wd, H: Hd, water: '#6aa9cc', land: '#c7d29a', border: '#8a6f9a', borderW: 3 * sc, dash: [16 * sc, 10 * sc], coast: '#5f8fa8', coastW: 2 * sc, rivers: 4 * sc });
   ctx.textBaseline = 'middle';
-  TOWNS.forEach(([nm, lo, la, s]) => { const [x, y] = proj(lo, la); ctx.fillStyle = '#e8a33a'; ctx.beginPath(); ctx.arc(x, y, (3 + s * 3) * sc, 0, 7); ctx.fill(); ctx.font = `700 ${(12 + s * 5) * sc}px "Barlow Condensed", sans-serif`; ctx.fillStyle = '#4a3f2f'; ctx.fillText(nm, x + (6 + s * 3) * sc, y); });
+  TOWNS.forEach(([nm, lo, la, s]) => { const [x, y] = proj(lo, la); ctx.fillStyle = '#e8a33a'; ctx.beginPath(); ctx.arc(x, y, (3 + s * 3) * sc, 0, 7); ctx.fill(); ctx.font = `700 ${(12 + s * 5) * sc}px B612, sans-serif`; ctx.fillStyle = '#4a3f2f'; ctx.fillText(nm, x + (6 + s * 3) * sc, y); });
   if (m) { ctx.beginPath(); m.legs.forEach((a, i) => { const [x, y] = proj(AIR[a].lon, AIR[a].lat); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.strokeStyle = '#c2187f99'; ctx.lineWidth = 1.6 * sc; ctx.setLineDash([12 * sc, 8 * sc]); ctx.stroke(); ctx.setLineDash([]); }
   if (W3.groundTex) W3.groundTex.needsUpdate = true;
 }
@@ -1534,13 +1598,13 @@ function showDebrief(res, note, bonus, rec) {
   const C = CAUSE[res];
   $('dbBox').innerHTML = `<h2>${success ? 'Mission complete!' : esc(C.title)}</h2>
     ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">🔓 Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">${ico('unlock')} Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
     ${success ? '' : '<p class="dim" style="margin:0;font-size:14px">Your plane is back in the hangar, undamaged.</p>'}
     <div class="row2"><button class="go" id="dbAgain">${success ? (F.m.hop ? 'Pick another flight' : 'Next mission') : 'Try again'}</button><button id="dbHangar">Back to the hangar</button><button id="dbSchool">Ground school</button></div>
-    ${km >= 2 && F.log.length >= 3 ? '<details class="dbMore"><summary>📈 See your flight graphs (altitude, speed, fuel)</summary><div class="charts" id="dbCharts"></div></details>' : ''}`;
+    ${km >= 2 && F.log.length >= 3 ? `<details class="dbMore"><summary>${ico('chart')} See your flight graphs (altitude, speed, fuel)</summary><div class="charts" id="dbCharts"></div></details>` : ''}`;
   $('debrief').classList.add('on');
   const more = $('dbBox').querySelector('.dbMore'), logNow = F.log, tankL = s.T.L;
   if (more) more.addEventListener('toggle', () => { if (more.open && !more.dataset.drawn) { more.dataset.drawn = 1; drawFlightCharts($('dbCharts'), logNow, { tank: tankL, end: success ? '' : res }); } });
@@ -1635,12 +1699,12 @@ function chartMap(host, o) {
     const proj = (lo, la) => { const [x, y] = toXY(lo, la); return [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k]; };
     drawGeo(ctx, proj, { W, H, water: '#7fb8d8', land: '#efe6cc', border: '#8a7f6a', coast: '#5f8fa8', rivers: k > 0.004 ? 3 : 2 });
     ctx.textBaseline = 'middle';
-    for (const [n, lo, la, sz] of TOWNS) { const [x, y] = proj(lo, la); if (x < -50 || y < -20 || x > W + 50 || y > H + 20) continue; if (sz < 2 && k < 0.0012) continue; ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(x, y, 2 + sz, 0, 7); ctx.fill(); ctx.font = '600 ' + (12 + sz * 2) + 'px "Barlow Condensed", sans-serif'; ctx.fillText(n, x + 6, y - 8); }
-    ctx.font = '700 15px "Barlow Condensed", sans-serif';
+    for (const [n, lo, la, sz] of TOWNS) { const [x, y] = proj(lo, la); if (x < -50 || y < -20 || x > W + 50 || y > H + 20) continue; if (sz < 2 && k < 0.0012) continue; ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(x, y, 2 + sz, 0, 7); ctx.fill(); ctx.font = '600 ' + (12 + sz * 2) + 'px B612, sans-serif'; ctx.fillText(n, x + 6, y - 8); }
+    ctx.font = '700 15px B612, sans-serif';
     for (const a of o.airports || []) { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.fillText('✈ ' + a.name, x + 9, y + 10); }
     if (o.plane) { const [x, y] = proj(o.plane.lon, o.plane.lat); ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#0b2533'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#0b2533'; ctx.fillText('You are here', x + 11, y - 10); }
-    if (spot) { const [x, y] = proj(spot.lon, spot.lat); ctx.fillStyle = '#ff3fa4'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - 18, 9, Math.PI * 0.75, Math.PI * 2.25); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#7a0046'; ctx.font = '700 17px "Barlow Condensed", sans-serif'; ctx.fillText(spot.name || 'My spot', x + 12, y - 18); }
-    ctx.fillStyle = '#0b2533aa'; ctx.font = '600 13px Barlow, sans-serif'; const km = 100 / k / 1000; ctx.fillText((km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(km < 10 ? 1 : 0) + ' km') + ' ⟷ 100 px', 10, H - 14);
+    if (spot) { const [x, y] = proj(spot.lon, spot.lat); ctx.fillStyle = '#ff3fa4'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - 18, 9, Math.PI * 0.75, Math.PI * 2.25); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#7a0046'; ctx.font = '700 17px B612, sans-serif'; ctx.fillText(spot.name || 'My spot', x + 12, y - 18); }
+    ctx.fillStyle = '#0b2533aa'; ctx.font = '700 13px B612, sans-serif'; const km = 100 / k / 1000; ctx.fillText((km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(km < 10 ? 1 : 0) + ' km') + ' ⟷ 100 px', 10, H - 14);
   };
   const toLL = (px, py) => { const W = host.clientWidth, H = host.clientHeight; return fromXY(cx + (px - W / 2) / k, cy - (py - H / 2) / k); };
   const zoomAt = (f, px, py) => { const W = host.clientWidth, H = host.clientHeight, nk = clamp(k * f, KMIN, KMAX); const mx = cx + (px - W / 2) / k, my = cy - (py - H / 2) / k; k = nk; cx = mx - (px - W / 2) / k; cy = my + (py - H / 2) / k; draw(); };
@@ -1987,11 +2051,11 @@ function forces(o) {
    </g>
    <line x1="0" y1="0" x2="0" y2="${Wt}" stroke="#7fd0ff" stroke-width="6"/><polygon points="-8,${Wt} 8,${Wt} 0,${Wt + 12}" fill="#7fd0ff"/>
   </g>
-  <text x="8" y="20" fill="#5fe08a" font-size="16" font-family="Barlow">Lift ${kn(o.L)}</text>
-  <text x="8" y="200" fill="#7fd0ff" font-size="16" font-family="Barlow">Weight ${kn(o.W)}</text>
-  <text x="292" y="20" fill="#ffd23f" font-size="16" font-family="Barlow" text-anchor="end">Thrust ${kn(o.T)}</text>
-  <text x="292" y="200" fill="#ff6b6b" font-size="16" font-family="Barlow" text-anchor="end">Drag ${kn(o.D)}</text>
-  <text x="150" y="200" fill="#fff" font-size="16" font-family="Barlow" text-anchor="middle">L/D ${o.D > 1 ? (o.L / o.D).toFixed(1) : '–'}</text>
+  <text x="8" y="20" fill="#5fe08a" font-size="16" font-family="B612">Lift ${kn(o.L)}</text>
+  <text x="8" y="200" fill="#7fd0ff" font-size="16" font-family="B612">Weight ${kn(o.W)}</text>
+  <text x="292" y="20" fill="#ffd23f" font-size="16" font-family="B612" text-anchor="end">Thrust ${kn(o.T)}</text>
+  <text x="292" y="200" fill="#ff6b6b" font-size="16" font-family="B612" text-anchor="end">Drag ${kn(o.D)}</text>
+  <text x="150" y="200" fill="#fff" font-size="16" font-family="B612" text-anchor="middle">L/D ${o.D > 1 ? (o.L / o.D).toFixed(1) : '–'}</text>
   </svg>`;
 }
 function windText(st) {
@@ -2015,12 +2079,12 @@ function radar() {
   }
   ctx.strokeStyle = '#ffffff22'; for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.arc(c, c, (c - 6) * i / 3, 0, 7); ctx.stroke(); }
   ctx.beginPath(); F.m.legs.forEach((a, i) => { const [px, py] = P2(AIR[a].x, AIR[a].y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.strokeStyle = '#c2187f'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.font = '700 22px "Barlow Condensed", sans-serif';
+  ctx.font = '700 22px B612, sans-serif';
   Object.values(AIR).forEach(a => { const [px, py] = P2(a.x, a.y); ctx.fillStyle = a === target() ? '#ff5a36' : '#cfe3ec'; ctx.fillRect(px - 5, py - 5, 10, 10); ctx.fillText(a.code, px + 8, py + 4); });
   if (F.free) F.course.forEach((r, i) => { const [px, py] = P2(r.x, r.y); ctx.beginPath(); ctx.arc(px, py, i === F.ring ? 7 : 4, 0, 7); ctx.strokeStyle = i < F.ring ? '#5fe08a' : i === F.ring ? '#ffd23f' : '#ffffff88'; ctx.lineWidth = i === F.ring ? 4 : 2; ctx.stroke(); });
   // classmates
   const others = []; const tri = (px, py, ang, col, s) => { ctx.save(); ctx.translate(px, py); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.7, s); ctx.lineTo(-s * 0.7, s); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.restore(); };
-  for (const p of peers) { const f = p.presence && p.presence.f; if (!f || (p.isMe && p.sameTab) || typeof f.x !== 'number') continue; const [px, py] = P2(f.x, f.y); tri(px, py, f.p || 0, '#ffd23f', 9); ctx.fillStyle = '#ffd23f'; ctx.font = '600 20px Barlow, sans-serif'; ctx.fillText(String(p.presence.n || '').slice(0, 14), px + 10, py - 8); others.push(p); }
+  for (const p of peers) { const f = p.presence && p.presence.f; if (!f || (p.isMe && p.sameTab) || typeof f.x !== 'number') continue; const [px, py] = P2(f.x, f.y); tri(px, py, f.p || 0, '#ffd23f', 9); ctx.fillStyle = '#ffd23f'; ctx.font = '700 20px B612, sans-serif'; ctx.fillText(String(p.presence.n || '').slice(0, 14), px + 10, py - 8); others.push(p); }
   const sp = getSpot();
   if (sp) { // your spot: a pink pin, or an arrow on the edge when it's off the radar
     const q = spotXY(sp); let [px, py] = P2(q.x, q.y); const dx = px - c, dy = py - c, r = Math.hypot(dx, dy), lim = c - 16;
@@ -2029,7 +2093,7 @@ function radar() {
     else { ctx.beginPath(); ctx.moveTo(px, py - 10); ctx.lineTo(px + 8, py); ctx.lineTo(px, py + 10); ctx.lineTo(px - 8, py); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   }
   tri(c, c, st.psi, '#fff', 12);
-  ctx.fillStyle = '#ffffffcc'; ctx.font = '800 26px "Barlow Condensed", sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', c, 26); ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffffcc'; ctx.font = '700 26px B612, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', c, 26); ctx.textAlign = 'left';
   ctx.restore();
   $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying' : (NET.online ? 'No classmates in the air' : '');
 }
@@ -2116,10 +2180,10 @@ function clearLabelSight(rt) {
 // (Atlantic Daylight Time); farther west it rises and sets later on the same clock (Toronto about an hour later).
 const SUNRISE = 5.5, SUNSET = 21, HFX_LON = -63.6, STORM_LIFE = 5400, DECK = 4000; // DECK: top of the rain clouds (m)
 const DEPARTS = [
-  { id: 'dawn', icon: '🌅', name: 'Before sunrise', h: 4.75, note: 'Take off in the dark and fly into the sunrise.' },
-  { id: 'day', icon: '☀️', name: 'Morning', h: 8, note: 'Plenty of daylight. A long mission may still land after dark.' },
-  { id: 'dusk', icon: '🌇', name: 'Sunset', h: 20.5, note: 'Golden light, then darkness: find the airport by its lights and glowing ring.' },
-  { id: 'night', icon: '🌙', name: 'Night', h: 22.5, note: 'Night flying: town lights, runway lights and the glowing rings show the way.' },
+  { id: 'dawn', icon: ico('dawn'), name: 'Before sunrise', h: 4.75, note: 'Take off in the dark and fly into the sunrise.' },
+  { id: 'day', icon: ico('sun'), name: 'Morning', h: 8, note: 'Plenty of daylight. A long mission may still land after dark.' },
+  { id: 'dusk', icon: ico('dusk'), name: 'Sunset', h: 20.5, note: 'Golden light, then darkness: find the airport by its lights and glowing ring.' },
+  { id: 'night', icon: ico('moon'), name: 'Night', h: 22.5, note: 'Night flying: town lights, runway lights and the glowing rings show the way.' },
 ];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
@@ -2142,7 +2206,7 @@ function todRow(free) {
 }
 function skyRow() {
   const w = todayWeather();
-  return `<div class="maprow skyrow"><span>Weather</span>${[['today', "Today's weather"], ['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Thunderstorms']].map(([k, n]) => `<button data-fsky="${k}" aria-pressed="${freeSky === k}">${esc(n)}</button>`).join('')}<small>${freeSky === 'today' ? esc(wxText(w)) + '.' + (w.note ? ' ' + esc(w.note) : '') : 'Practice weather, with today\'s wind. Free fly costs nothing, so try anything.'}</small></div>`;
+  return `<div class="maprow skyrow"><span>Weather</span>${[['today', "Today's weather"], ['clear', 'Clear', 'sun'], ['rain', 'Rain', 'rain'], ['storm', 'Thunderstorms', 'storm']].map(([k, n, ic]) => `<button data-fsky="${k}" aria-pressed="${freeSky === k}">${ic ? ico(ic) + ' ' : ''}${esc(n)}</button>`).join('')}<small>${freeSky === 'today' ? esc(wxText(w)) + '.' + (w.note ? ' ' + esc(w.note) : '') : 'Practice weather, with today\'s wind. Free fly costs nothing, so try anything.'}</small></div>`;
 }
 // Storm cells for this flight: the same for everyone flying the same route on the same day.
 // They sit along the route (some right on it, so you have to fly around), never on top of an airport,
@@ -2480,7 +2544,7 @@ function hopFinished() {
   const path = thinLog(F.path.concat([[secs, Math.round(F.st.x), Math.round(F.st.y), Math.round(F.st.h), +F.st.psi.toFixed(2)]]), 600);
   if (pb && !DEMO) { try { localStorage.setItem(ghostKey(id), JSON.stringify({ secs, path })); } catch (e) { } if (!DEMO) NET.ghostSave(id, secs, path).catch(() => { }); }
   const rival = F.ghosts && F.ghosts.find(g => !g.me);
-  F.raceNote = `⏱ <b>${fmtT(secs)}</b>${pb ? (prev ? ' · new personal best (was ' + fmtT(prev) + ')' : ' · your first time on this hop') : ' · your best is ' + fmtT(prev)}`
+  F.raceNote = `${ico('clock')} <b>${fmtT(secs)}</b>${pb ? (prev ? ' · new personal best (was ' + fmtT(prev) + ')' : ' · your first time on this hop') : ' · your best is ' + fmtT(prev)}`
     + (rival ? (secs < rival.secs ? ` · you beat ${esc(rival.name)}'s ghost by ${fmtT(rival.secs - secs)}!` : ` · ${esc(rival.name)}'s ghost was ${fmtT(secs - rival.secs)} faster`) : '');
   hopBestsAt = 0;
 }
@@ -2599,7 +2663,7 @@ function renderTeach() {
   <div class="tsr"><label><input type="radio" name="chm" value="auto"${chSet ? '' : ' checked'}> Automatic: two new ones every Monday</label>
   <label><input type="radio" name="chm" value="set"${chSet ? ' checked' : ''}> My own</label></div>
   <div class="tsg"${chSet ? '' : ' hidden'}>
-    ${chSet && d.ch.length ? '<ul class="chl">' + d.ch.map((c, i) => `<li>🎯 ${esc(chTitle(c))} <button data-chdel="${i}" aria-label="Remove">Remove</button></li>`).join('') + '</ul>' : '<p class="dim" style="margin:0 0 6px">No challenges yet: add one below. (With none, students see no challenges.)</p>'}
+    ${chSet && d.ch.length ? '<ul class="chl">' + d.ch.map((c, i) => `<li>${ico('ch')} ${esc(chTitle(c))} <button data-chdel="${i}" aria-label="Remove">Remove</button></li>`).join('') + '</ul>' : '<p class="dim" style="margin:0 0 6px">No challenges yet: add one below. (With none, students see no challenges.)</p>'}
     <div class="chadd">
       <label>Rank by <select id="chMetric">${CATS.filter(c => !c.flown).map(c => opt(c.id, c.name, 'range')).join('')}</select></label>
       <label>Body <select id="chFus">${opt('', 'any')}${P.FUSELAGES.map(f => opt(f.id, f.name)).join('')}</select></label>

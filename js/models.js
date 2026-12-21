@@ -336,15 +336,15 @@
   // Text sprite with a constant screen size
   function label(text, color, bg) {
     const cv = document.createElement('canvas'); const ctx = cv.getContext('2d');
-    const fs = 44; ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif';
+    const fs = 44; ctx.font = '700 ' + fs + 'px B612, sans-serif';
     const w = Math.ceil(ctx.measureText(text).width) + 28; cv.width = w; cv.height = fs + 22;
-    ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif';
+    ctx.font = '700 ' + fs + 'px B612, sans-serif';
     if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, w, cv.height); }
     ctx.fillStyle = color || '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(text, 14, cv.height / 2 + 2);
     const tex = new T.CanvasTexture(cv); tex.minFilter = T.LinearFilter;
     const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false })); // drawn over the land; your own plane is drawn after it
     const k = 0.00042; sp.scale.set(w * k, cv.height * k, 1); sp.renderOrder = 10;
-    sp.userData.setText = (t) => { if (t === text) return; text = t; const nw = Math.ceil(ctx.measureText(t).width) + 28; cv.width = nw; ctx.font = '700 ' + fs + 'px "Barlow Condensed", sans-serif'; if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, nw, cv.height); } ctx.fillStyle = color || '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(t, 14, cv.height / 2 + 2); tex.needsUpdate = true; sp.scale.set(nw * k, cv.height * k, 1); };
+    sp.userData.setText = (t) => { if (t === text) return; text = t; const nw = Math.ceil(ctx.measureText(t).width) + 28; cv.width = nw; ctx.font = '700 ' + fs + 'px B612, sans-serif'; if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, nw, cv.height); } ctx.fillStyle = color || '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(t, 14, cv.height / 2 + 2); tex.needsUpdate = true; sp.scale.set(nw * k, cv.height * k, 1); };
     return sp;
   }
   // Low-poly sky dome with a vertical gradient

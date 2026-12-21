@@ -58,7 +58,7 @@ How it behaves:
 
 - **The tabs follow the game:** 1 Ground school (earn money), 2 Hangar (build), 3 Missions (fly). After a divider come the sandboxes, Wind tunnel and Free fly, then Class. The demo badge and Sign in button sit in the top bar.
 - **Hangar:** the plane, its cost and a **Fly →** button come first, then "Can it make it?" for each mission, then the numbers. The physics notes for wings and shape fold away under **Why?** (warnings, like a wing too small for the weight, always show). The challenges and records list is folded under "Show all challenges and records", with a one-line summary above it.
-- **Missions:** two small tabs, Short hops and Road to Toronto. Locked flights show as one short line. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
+- **Missions:** an old split-flap **Departures board** lists every flight: the short hops (BF 101 to 107) and the Road to Toronto (BF 201 to 206), with where it leaves from, where it goes, the distance and a status: BOARDING (the next flight to do), OPEN, ARRIVED (done) or CLOSED (not open yet). The letters flip into place each time the tab opens, and again when a status changes; students who have "reduce motion" turned on see it without the flipping. Clicking a row picks that flight on the map and shows it under the map: the route, what it pays, whether the current plane should make it, the ghost-race times, or why it is still closed. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
 - **Debrief:** what happened, the tip, the bills and the buttons come first. The altitude, speed and fuel graphs are behind "See your flight graphs" (and left out for flights under 2 km).
 - **Free fly:** pick an airport first; weather, take-off time and map sit together under Flight settings.
 - **Class:** **Leaderboards** come first, with a row of tabs: 🏁 Overall (furthest mission, then money earned), this week's 🎯 challenges, the design records and the flown records. Each tab has its own full ranked list, what the record means, a folded "How to do well" tip, and where you stand ("You're #3 of 18. Ava is ahead by 42 km."). The tab you picked is remembered.
@@ -84,15 +84,16 @@ The teacher can switch Ground school to **Open** under Class → teacher setting
 
 Students don't have to do anything to get on the boards.
 
-- **As soon as a plane lifts off** (any mission, hop or Free fly), its exact design is kept and entered on every design board: the weekly 🎯 challenges, ⚡ Top speed, 🌎 Longest range, 🏔 Highest altitude, 💰 Best value, ⛽ Fuel sipper and 🛫 Shortest take-off. Saved planes and planes that finished a mission count too. Each student keeps up to 30 flown designs; the oldest go first, but never one that is their best on a board.
+- **As soon as a plane lifts off** (any mission, hop or Free fly), its exact design is kept and entered on every design board: the weekly challenges, Top speed, Longest range, Highest altitude, Best value, Fuel sipper and Shortest take-off. Saved planes and planes that finished a mission count too. Each student keeps up to 30 flown designs; the oldest go first, but never one that is their best on a board.
+- **Layout:** the Class tab lists every board down the left side, with the student's own place beside each (#3, or – if they aren't on it). The chosen board shows as flight strips: place (the leader's in yellow), pilot, the number, the plane and SPECS. The student's own strip is pink.
 - Design-board numbers are worked out from the design with the game's physics, so they can't be faked.
 - **Flown records** are what actually happened in the air, and they update live:
-  - 🚀 **Fastest flown:** airspeed held for 5 seconds without diving.
-  - 🎈 **Highest flown:** highest altitude reached.
-  - 🧭 **Longest flight:** furthest flown in one mission or hop. Free fly doesn't count, because it tops up your tank.
-  - ⭕ **Ring course:** fastest time through the 12 rings in Free fly.
+  - **Fastest flown:** airspeed held for 5 seconds without diving.
+  - **Highest flown:** highest altitude reached.
+  - **Longest flight:** furthest flown in one mission or hop. Free fly doesn't count, because it tops up your tank.
+  - **Ring course:** fastest time through the 12 rings in Free fly.
 - **Click any plane on a board** to see its spec card: a top view of the plane, the body, engine, wingspan, chord, wing area, aspect ratio, wing angle, sweep, nose, tail, tank and autopilot, plus what it can do (cost, weight, stall speed, top speed, range, ceiling, fuel economy, take-off run).
-- **Moving up:** a small note slides in at the corner (under the radar in flight) each time the student moves up a board, e.g. "🚀 Fastest flown · Up to #2 of 18 · passed Ava". A new plane that lands on many boards at once gets one note, e.g. "On 8 leaderboards 🎯 #1 ⚡ #3 🌎 #2 …". Notes only come from the student's own improvement, never because a classmate dropped down. Planes with the same shown value share a place.
+- **Moving up:** a small note slides in at the corner (under the radar in flight) each time the student moves up a board, e.g. "Fastest flown · Up to #2 of 18 · passed Ava". A new plane that lands on many boards at once gets one note, e.g. "On 8 leaderboards" with a small icon and place for each. Notes only come from the student's own improvement, never because a classmate dropped down. Planes with the same shown value share a place.
 - In flight the game saves at most every 30 seconds, so classmates see new records within about a minute. The boards refresh every 30 seconds.
 - Students can also save up to 6 named planes in the Hangar. Every time a student finishes a mission, that exact plane is kept as a **proven plane**, with a one-click **Revert**.
 
@@ -157,7 +158,7 @@ The Wind tunnel tab puts a mid-range plane on a stand in a wind tunnel: an 11 m 
 
 ## Short hops, ghost races and in-flight events
 
-- **Short hops** (Missions tab, the "Short hops" list; the long missions are under "Road to Toronto"): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They open in order, shortest first (see Pacing), and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
+- **Short hops** (flights BF 101 to 107 on the Missions departures board; the long missions are BF 201 to 206): seven 20 to 60 minute flights around the Maritimes between Halifax, Greenwood, Yarmouth, Moncton, Charlottetown and Baddeck. They open in order, shortest first (see Pacing), and the first finish pays $100. The map zooms in on the Maritimes when a hop is picked. The long missions to Toronto are still there, one at a time.
 - **Ghost races**: each finished hop saves the flight path. Next time the fastest classmate's ghost (and your own best) flies alongside, see-through, and the top bar shows how far ahead or behind you are. The debrief says whether you beat it. The hop cards show your best time and the class best.
 - **In-flight events**: once per flight, something happens part-way: carburettor icing, a stronger headwind, a red alternator light, rough air, or ice on the wings. The game pauses and asks what to do. A good choice pays $40; a poor one costs fuel or a repair bill, with an explanation either way. Teachers see the choices in the data.
 
@@ -202,9 +203,11 @@ For trying the whole game quickly, like the test panel in Blomidon Millworks.
 - **While flying** (also in the pause menu once unlocked): jump to 8 km from the destination at 600 m, fill the tank, skip to the next checkpoint.
 - **It's on the record:** every use is logged as a "test" event, and the account is marked 🧪 in the teacher view and next to its name on every leaderboard, so test runs are easy to spot (and to ignore). The code is in `js/testpanel.js`.
 
-## Style preview
+## Look and feel
 
-`preview/style-preview.html` is a static mock-up of a possible new look (airfield-sign tabs, chart-paper colours, the B612 cockpit typeface and Atkinson Hyperlegible for reading). It isn't wired to the game. The fonts are in `preview/fonts` under the SIL Open Font License.
+The game uses an airfield look: black-and-yellow airport-sign tabs, light chart-paper screens, line icons instead of emoji, flight strips for the leaderboards and a split-flap departures board for Missions. The flight screen and the wind tunnel stay dark, like a cockpit, and the Hangar keeps its spinning 3D plane. Headings, numbers and buttons use B612, a typeface designed for aircraft cockpit screens; reading text uses Atkinson Hyperlegible, designed for low-vision readers. Both are in `lib/fonts` under the SIL Open Font License, so nothing loads from a font server.
+
+`preview/style-preview.html` is the static mock-up the look came from.
 
 ## Tuning
 
