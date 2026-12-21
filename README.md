@@ -201,6 +201,7 @@ The Supabase free tier allows roughly 100 Realtime messages per second for the w
 For trying the whole game quickly, like the test panel in Blomidon Millworks.
 
 - **Open it:** click the "Build and fly" title at the top left **5 times quickly**. A signed-in teacher gets it straight away. On a student account it asks for the class's **teacher password**, checked on the server (a trial sign-in that is closed at once). The demo never gets it. An offline copy with no class link needs `?cheat` in the address.
+- **Open to everyone while testing:** `testPanelOpen: true` in `js/config.js` (the current setting) skips all of that: any account, student or teacher, and the demo too, opens the panel with no password or PIN. **Set it to `false` before students use the game for real**, or anyone who finds the 5 clicks can give themselves money and open every flight (it would still show 🧪 next to their name).
 - **What it does:** + $1,000 or + $10,000 · 12 more Ground school questions · open every flight · finish the next flight · finish all short hops · finish everything · reset to a brand-new student · force the weather on the next flight (clear, rain, thunderstorms).
 - **While flying** (also in the pause menu once unlocked): jump to 8 km from the destination at 600 m, fill the tank, skip to the next checkpoint.
 - **It's on the record:** every use is logged as a "test" event, and the account is marked 🧪 in the teacher view and next to its name on every leaderboard, so test runs are easy to spot (and to ignore). The code is in `js/testpanel.js`.

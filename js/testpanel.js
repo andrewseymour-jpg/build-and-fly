@@ -1,6 +1,6 @@
 // Teacher test panel (hidden), like Blomidon Millworks. Click the "Build and fly" title 5 times quickly.
 // A signed-in teacher gets it straight away; on a student account it asks for the class's teacher password
-// (checked on the server). Offline copies need ?cheat in the address. Every use is logged as a "test" event and
+// (checked on the server). With testPanelOpen: true in js/config.js, anyone opens it with no password. Offline copies need ?cheat in the address. Every use is logged as a "test" event and
 // flags the account (🧪) in the teacher view and on the leaderboards.
 globalThis.makeTestPanel = function (T) {
   const $ = id => document.getElementById(id), esc = T.esc;
@@ -45,6 +45,8 @@ globalThis.makeTestPanel = function (T) {
   }
   function guarded() {
     const NET = T.NET();
+    // testPanelOpen in js/config.js: anyone (any account, the demo too) opens it with no password, while testing
+    if ((globalThis.GAME_CONFIG || {}).testPanelOpen) { unlocked = true; return open(); }
     if (T.demo()) return T.toast('The test panel needs a signed-in class account.');
     if (unlocked || NET.isTeacher) { unlocked = true; return open(); }
     if (NET.teacherCheck) return askPw();
