@@ -1879,10 +1879,11 @@ function keyGuide() {
   const p = pilot();
   document.querySelectorAll('.kPitch').forEach(e => e.innerHTML = p ? '<kbd>↓</kbd> pull: nose up · <kbd>↑</kbd> push: nose down' : '<kbd>↑</kbd>/<kbd>↓</kbd> climb / descend');
   document.querySelectorAll('.kRoll').forEach(e => e.innerHTML = p ? '<kbd>←</kbd>/<kbd>→</kbd> roll (hold to keep rolling)' : '<kbd>←</kbd>/<kbd>→</kbd> bank to turn');
-  const pm = $('pmMode'); if (pm) pm.innerHTML = '<b>Flying style</b>' + flyModeButtons();
+  const pm = $('pmMode'); if (pm) pm.innerHTML = `<b>Flying style</b><span class="swL${p ? '' : ' on'}">Simple</span><label class="sw" title="Pilot: ↓ pulls the nose up, ↑ pushes it down, full rolls and loops. Simple: ↑ climbs, gentle banks."><input type="checkbox" role="switch" id="pmModeSw" aria-label="Pilot controls"${p ? ' checked' : ''}><i></i></label><span class="swL${p ? ' on' : ''}">Pilot</span><small>${p ? '↓ pulls the nose up · ↑ pushes it down · ←/→ roll all the way round' : '↑ climbs · ↓ descends · ←/→ bank gently'}</small>`;
 }
 const flyModeButtons = () => `<button data-fmode="pilot" aria-pressed="${pilot()}" title="Like a real plane: pull back (↓) to raise the nose, push (↑) to lower it. Full rolls and loops.">Pilot</button><button data-fmode="simple" aria-pressed="${!pilot()}" title="Easier: ↑ climbs, ↓ descends, the plane holds the climb you set and banks gently.">Simple</button>`;
 const flyModeRow = () => `<div class="maprow modeRow"><span>Controls</span>${flyModeButtons()}<small>${pilot() ? 'Pilot: like a real yoke. ↓ pulls the nose up, ↑ pushes it down; let go and the plane holds its trim. ←/→ roll, all the way over if you keep holding.' : 'Simple: ↑ climbs, ↓ descends and the plane holds the climb angle you set. ←/→ bank up to about 35° and it levels itself.'}</small></div>`;
+document.addEventListener('change', e => { if (e.target.id === 'pmModeSw') setFlyMode(e.target.checked ? 'pilot' : 'simple'); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-fmode]'); if (!b) return; setFlyMode(b.dataset.fmode); if ($('brief').classList.contains('on')) renderBrief(); if (screen === 'free' && !(F && F.live)) renderFree(); });
 keyGuide();
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));

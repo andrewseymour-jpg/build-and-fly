@@ -137,7 +137,12 @@ section.screen.on{display:block}
 .dcode{font:700 13px B612,sans-serif;background:var(--sign);color:var(--signY);padding:3px 7px;letter-spacing:.06em}
 .dst{font:700 11.5px B612,sans-serif;letter-spacing:.1em;padding:3px 7px;border:1.5px solid currentColor}.dst.arr{color:var(--ok)}.dst.brd{color:#8a6a00;background:#f5c40033}.dst.cl{color:var(--bad)}.dst.op{color:var(--aero)}
 .dsel .go{justify-self:start}
-.pmMode{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pmMode b{margin-right:4px}.modeRow small{flex-basis:100%}
+.pmMode{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.pmMode b{margin-right:6px}.pmMode small{flex-basis:100%;opacity:.8;font-size:13px}
+.swL{font:700 13px B612,sans-serif;letter-spacing:.06em;text-transform:uppercase;opacity:.55}.swL.on{opacity:1;color:#f5c400}
+.sw{position:relative;display:inline-block;width:54px;height:28px;cursor:pointer}.sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:14px;background:#55626c;transition:background .2s;pointer-events:none}.sw i::after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px #0006}
+#pauseMenu select{background:#0b2533;color:#fff;border:1px solid #ffffff66;border-radius:4px;padding:3px 6px}
+.sw input:checked+i{background:#f5c400}.sw input:checked+i::after{transform:translateX(26px)}.sw input:focus-visible+i{outline:2px solid #fff;outline-offset:2px}.modeRow small{flex-basis:100%}
 .mleft{display:grid;gap:12px}.mleft .wxrow{margin:0}
 .mission{background:var(--panel);border:1px solid var(--line)!important;border-radius:4px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border:2px solid transparent}
 .mission.sel{border-color:var(--sun)}
@@ -538,6 +543,7 @@ details.whyF .tip{margin-top:6px}
     <button id="pmRestart">Restart this mission</button>
     <button id="pmHangar">Quit to the hangar</button>
     <div id="pmTest"></div>
+    <div class="pmMode" id="pmMode"></div>
     <div class="pmShow"><b>Show on screen</b>
       <label><input type="checkbox" data-hud="info"> Mission info (top left)</label>
       <label><input type="checkbox" data-hud="radar"> Radar</label>
@@ -546,7 +552,6 @@ details.whyF .tip{margin-top:6px}
       <label><input type="checkbox" data-hud="ctrl"> On-screen buttons (bottom right)</label>
       <label>Keyboard guide <select data-hud="keys"><option value="auto">Until shortly after take-off</option><option value="on">Always</option><option value="off">Off</option></select></label>
     </div>
-    <div class="pmMode" id="pmMode"></div>
     <div class="pmKeys"><b>Controls</b><span><kbd>W</kbd>/<kbd>S</kbd> throttle</span><span class="kPitch"><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend</span><span class="kRoll"><kbd>←</kbd>/<kbd>→</kbd> bank to turn</span><span><kbd>G</kbd> landing gear</span><span><kbd>A</kbd> autopilot</span><span><kbd>1</kbd>–<kbd>6</kbd> time speed</span><span><kbd>C</kbd> camera</span><span><kbd>L</kbd> land</span><span><kbd>P</kbd> quick pause</span><span><kbd>Esc</kbd> this menu</span></div>
     <p class="dim" style="margin:0;font-size:14px">Quitting or restarting still pays for the fuel you burned, but nothing else.</p>
   </div></div>
@@ -611,16 +616,16 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-21d"></script>
-<script src="js/net.js?v=2026-12-21d"></script>
-<script src="js/terrain.js?v=2026-12-21d"></script>
-<script src="js/geo.js?v=2026-12-21d"></script>
-<script src="js/physics.js?v=2026-12-21d"></script>
-<script src="js/questions.js?v=2026-12-21d"></script>
-<script src="js/models.js?v=2026-12-21d"></script>
-<script src="js/sound.js?v=2026-12-21d"></script>
-<script src="js/tunnel.js?v=2026-12-21d"></script>
-<script src="js/testpanel.js?v=2026-12-21d"></script>
-<script src="js/main.js?v=2026-12-21d"></script>
+<script src="js/config.js?v=2026-12-21e"></script>
+<script src="js/net.js?v=2026-12-21e"></script>
+<script src="js/terrain.js?v=2026-12-21e"></script>
+<script src="js/geo.js?v=2026-12-21e"></script>
+<script src="js/physics.js?v=2026-12-21e"></script>
+<script src="js/questions.js?v=2026-12-21e"></script>
+<script src="js/models.js?v=2026-12-21e"></script>
+<script src="js/sound.js?v=2026-12-21e"></script>
+<script src="js/tunnel.js?v=2026-12-21e"></script>
+<script src="js/testpanel.js?v=2026-12-21e"></script>
+<script src="js/main.js?v=2026-12-21e"></script>
 </body>
 </html>
