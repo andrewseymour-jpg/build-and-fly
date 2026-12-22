@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '$' + Math.round(n).toLocaleString('en-CA');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const START = 600, MISSION_BONUS = 500, SET_BONUS = 5000, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04, belly: 0.08, ditch: 0.08, flip: 0.12 };
+const START = 600, MISSION_BONUS = 500, SET_BONUS = 5000, RING_PAY = 100, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04, belly: 0.08, ditch: 0.08, flip: 0.12 };
 
 // ---------- Geography (equirectangular metres around the middle of the route) ----------
 const LON0 = -71.25, LAT0 = 45.5, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
@@ -1090,7 +1090,7 @@ function renderFree() {
   renderTop();
   const sF = P.stats(G.build), canFree = true, testOnly = sF.problems.length > 0; // any design can be test flown, even one that won't fly: finding out why is part of the learning
   const here = id => peers.filter(pr => pr.presence && pr.presence.f && pr.presence.f.m === 'free' && !(pr.isMe && pr.sameTab) && nearestAir(pr.presence.f.x, pr.presence.f.y).id === id).length;
-  const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record, or pick the same airport as your friends to fly together.${sF.cost > budget() ? ' <b>Test flights work even before you can afford the plane.</b>' : ''}</p>
+  const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record and ${money(RING_PAY)} every time you finish it, or pick the same airport as your friends to fly together.${sF.cost > budget() ? ' <b>Test flights work even before you can afford the plane.</b>' : ''}</p>
     <div class="chips freeAirs">${Object.values(AIR).map(a => { const n = here(a.id); return `<button class="go" data-free="${a.id}" ${canFree ? '' : 'disabled'}>${esc(a.name)}${n ? ` <small>· ${n} flying</small>` : ''}</button>`; }).join('')}</div>
     <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}</span>${testOnly ? `<p class="testNote"><b>Test flight.</b> The Hangar says: ${esc(sF.problems[0])} Try it anyway and see what happens. Test flights of a design with a problem don't count for records.</p>` : ''}</div></div>`;
   const sp = getSpot(), spA = sp ? nearestAir(spotXY(sp).x, spotXY(sp).y) : null;
@@ -1645,7 +1645,7 @@ function startFlight(mid) {
     $('pmRestart').textContent = 'Back to the runway';
     setRadarRanges(true); renderControls(); paintRings(); sendPresence(true); W3.camPos = null;
     if (F.test) showWarn('amb', 'Test flight. The Hangar found a problem: ' + s0.problems[0] + ' See what happens!', 9);
-    else showWarn('blu', 'Free fly: nothing costs money here. Fly through the 12 rings for a course time, or meet classmates in the air.', 7);
+    else showWarn('blu', 'Free fly: nothing costs money here. Fly all 12 rings in order to earn ' + money(RING_PAY) + ' and a course time, or meet classmates in the air.', 7);
     return;
   }
   $('pmRestart').textContent = 'Restart this flight'; setRadarRanges(false);
@@ -2018,7 +2018,7 @@ function keyGuide() {
   const pm = $('pmMode'); if (pm) pm.innerHTML = `<div class="pmRow"><span>Controls</span><span class="swWrap"><span class="swL${p ? '' : ' on'}">Simple</span><input type="checkbox" class="swi" role="switch" id="pmModeSw" aria-label="Pilot controls"${p ? ' checked' : ''}><span class="swL${p ? ' on' : ''}">Pilot</span></span></div><p class="pmHint">${p ? '↓ pulls the nose up, ↑ pushes it down, ←/→ roll all the way round.' : '↑ climbs, ↓ descends, ←/→ bank gently; the plane holds the climb you set.'}</p>`;
 }
 const flyModeButtons = () => `<button data-fmode="pilot" aria-pressed="${pilot()}" title="Like a real plane: pull back (↓) to raise the nose, push (↑) to lower it. Full rolls and loops.">Pilot</button><button data-fmode="simple" aria-pressed="${!pilot()}" title="Easier: ↑ climbs, ↓ descends, the plane holds the climb you set and banks gently.">Simple</button>`;
-const flyModeRow = () => `<div class="maprow modeRow"><span>Controls</span>${flyModeButtons()}<small>${pilot() ? 'Pilot: like a real yoke. ↓ pulls the nose up, ↑ pushes it down; let go and the plane holds its trim. ←/→ roll, all the way over if you keep holding.' : 'Simple: ↑ climbs, ↓ descends and the plane holds the climb angle you set. ←/→ bank up to about 35° and it levels itself.'}</small></div>`;
+const flyModeRow = () => `<div class="maprow modeRow"><span>Controls</span>${flyModeButtons()}<small>${pilot() ? 'Pilot: like a real yoke. ↓ pulls the nose up, ↑ pushes it down; let go and the plane holds its trim. ←/→ roll, all the way over if you keep holding.' : 'Simple: ↑ climbs, ↓ descends and the plane holds the climb angle you set. ←/→ bank (how steeply depends on your plane) and it levels itself.'}</small></div>`;
 document.addEventListener('change', e => { if (e.target.id === 'pmModeSw') setFlyMode(e.target.checked ? 'pilot' : 'simple'); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-fmode]'); if (!b) return; setFlyMode(b.dataset.fmode); if ($('brief').classList.contains('on')) renderBrief(); if (screen === 'free' && !(F && F.live)) renderFree(); });
 keyGuide();
@@ -2127,7 +2127,8 @@ function stepFlight(rdt) {
         if (F.ring >= F.course.length) {
           const t = F.t - F.ringT0, best = G.course && G.course.t;
           if (!F.test && (!best || t < best)) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
-          showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
+          if (!F.test) { G.earned += RING_PAY; save(); renderTop(); } // paid every time (a test-only design that can't really fly earns nothing)
+          showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + (F.test ? '' : ' +' + money(RING_PAY) + '.') + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
           F.ring = 0; F.ringT0 = null;
         } else if (F.ring > 1) showWarn('blu', r.name + ' ✓', 1.2);
         paintRings();
