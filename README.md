@@ -32,7 +32,7 @@ No emails, and no full names.
    globalThis.GAME_CONFIG = {
      supabaseUrl: 'https://xxxx.supabase.co',
      supabaseAnonKey: 'eyJ...',  // the anon key is meant to be public; the database functions check every request
-     presenceSeconds: 2           // how often each plane broadcasts its position
+     liveMsgsPerSec: 60           // live map budget: the game spaces position updates to stay under this
    };
    ```
    Never put the `service_role` key in this file.
@@ -130,10 +130,14 @@ Students don't have to do anything to get on the boards.
 
 - **Flying through clouds.** Clouds have no edges to hit. Inside one, the screen fills with the cloud's colour (white by day, grey in rain, dark at night), fading in at the cloud's edge and thickest in the middle; your own plane still shows faintly. On rain days the cloud deck does the same as you climb through it.
 - **Big timer, top centre.** On every hop and mission a black-and-yellow timer at the top centre of the flight screen shows the flight time (with your best and the class best on hops). On the ring course in Free fly it shows the course time from the first ring, with your best and which ring is next.
+- **Other traffic.** Now and then an airliner crosses high overhead (9–12 km up, with contrails), and small planes pass a few km away, never at your height. They're scenery: they fly straight through, can't be hit and aren't on the radar. Settings are `TRAFFIC` in `js/main.js`.
+- **Warnings** (stall, oxygen, gear, landing) stack just above the flight instruments in the bottom-left corner, newest next to the gauges, so the middle of the screen stays clear. The keyboard guide fades while a warning shows.
+- **Shadow.** Close to the ground your plane casts a shadow with its real outline: wings, tail and wheels, banking, pitching and folding its gear with the plane. It helps judge the last few metres of a landing, on both maps.
+- **Smooth ground.** The land, hills, forests, towns and clouds are drawn relative to the camera. The map is over 1000 km across, and graphics cards keep only about 7 digits, so far from the map's origin positions were rounded to about 6 cm and the ground moved in small jumps instead of gliding.
 - **Plane models.** The landing gear legs come straight out of the wing (low-wing planes) or angle out from the bottom of the body (high-wing planes), down to an axle and hub, so nothing floats. Every open end is capped: jet pods have a dark fan face and a nozzle, and the body's tail is closed, so you can't see through any part. Jet exhaust grows with the throttle; above about 85 % it goes to full burn, with a long white-hot core, a flickering outer flame, blue shock diamonds and a glowing nozzle.
 - **My spot**: on the Free fly tab (or press M in flight) students drop a pin on a map: their house, school or a favourite place. With the satellite map on it is a flat satellite view with street names and a search box; otherwise it is the chart. The spot is saved in that browser only and never sent to the teacher or classmates. In flight it shows as a pink beacon with its distance, and as a pink marker (or edge arrow) on the radar. Classmates still see each other's planes on the radar, so students who don't want to show their street can pick a nearby landmark. The search box sends what is typed to Cesium ion's geocoder.
 - **Airports**: Halifax, Greenwood (14 Wing), Yarmouth, Moncton, Charlottetown, Baddeck, Fredericton, Québec City, Ottawa, Toronto.
-- **Airport names** always stay readable: any cloud between you and an airport's name tag is hidden until the view clears.
+- **Airport names** always stay readable: name tags are drawn on top of clouds and land, so clouds stay put when you fly toward an airport.
 - **Landing zones**: every airport has a glowing ring on the ground, 2.8 km across from the centre, with a faint fill. Touching down inside it counts as landing at that airport, so on the satellite map students don't need to hit the real runway. The destination's ring is orange and pulses; the others are yellow. From far away a wider band fades in so the zone shows from 10 to 40 km out.
 - **Pause menu** (Esc, or P for a quick pause): one black panel in the same sign style as the Departures board. Resume, restart and quit on the left; on the right, the Simple / Pilot switch and on/off switches for each part of the screen (mission info, radar, flight details, forces diagram, on-screen buttons) plus the keyboard guide setting; the keys along the bottom.
 - **Two flying styles**, chosen in the pre-flight briefing, in Free fly's flight settings, or with the Simple / Pilot switch in the pause menu (Esc) mid-flight. The choice is remembered on that computer.
@@ -146,7 +150,7 @@ Students don't have to do anything to get on the boards.
 - **Crash landings still count.** Once a student has been shown "Cleared to land" near the destination, a crash within 6 km of the airport completes the flight (it counts as done and unlocks the next one), but the plane needs repairs, the same bill as any crash (12 % of the plane's cost, at least $25). A crash before that point is still a failed flight. The teacher's flight log records how each flight ended: smooth, firm, hard, crash, belly or autopilot.
 - **Where you stop matters**:
   - Runway: a normal landing, graded smooth, firm or hard by sink rate.
-  - Grass beside the runway: it counts, but the debrief notes the rougher surface. On the satellite map the real runways don't line up with the game's model, so anywhere within 1.8 km of the airport counts as the runway.
+  - Grass beside the runway: it counts, but the debrief notes the rougher surface. On the satellite map the game's own runway (strip, markings and lights) is drawn inside the landing circle, on the real ground height, so there is always a runway to aim for. The real runway in the photo may sit at a different angle, so anywhere within 1.8 km of the airport counts as the runway.
   - Field away from an airport, gentle and wheels down: field landing, 4 % repair.
   - Wheels up on land: belly landing, 8 % repair. At the destination the mission still counts, but the belly repair is charged.
   - Water, slow and gentle with the wheels up: ditched, floated and towed in, 8 % repair.
@@ -222,7 +226,11 @@ To discourage guessing, a wrong answer holds the Next button for 3 seconds (6 se
 
 ## Realtime limits
 
-The Supabase free tier allows roughly 100 Realtime messages per second for the whole project. Presence messages fan out to everyone in the class channel. With 30 students at `presenceSeconds: 2`, that is about 15 sends per second, multiplied by 30 receivers. If peers start lagging or disconnecting, raise `presenceSeconds` to 3–5. Planes are dead-reckoned between updates, so they still move smoothly.
+Supabase's free plan allows each player only **5 presence updates every 30 seconds**, and the whole project about **100 Realtime messages a second** and **2 million a month** ([limits](https://supabase.com/docs/guides/realtime/limits)). Going over the first one closes the player's channel. So the game splits the live map in two:
+
+- **Presence** (who is online, which screen, which plane, which flight) is sent only when it changes, at most once every 7 seconds, plus a rough position every 25 seconds while flying.
+- **Positions** go out as Broadcast messages, as often as the class size allows. Each flyer's update reaches everyone else, so the game spaces them to keep flyers × listeners under `liveMsgsPerSec` (default 60, set in `js/config.js`). Two players get 4 updates a second; 5 flying with 10 online about 1 a second; a whole class of 25 all flying at once, about every 10 seconds. Planes are dead-reckoned between updates, so they still move smoothly.
+- **Monthly quota:** a whole class of 25 flying together uses about 60 messages a second, about 200,000 an hour, so the free plan's 2 million covers roughly 10 class-hours of everyone flying at once each month. Fewer flyers use far less. The Supabase dashboard (Reports → Realtime) shows the month's use.
 
 ## Teacher test panel (cheat mode)
 

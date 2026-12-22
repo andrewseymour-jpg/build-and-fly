@@ -16,7 +16,7 @@ const clsKey = c => (c || 'open').toLowerCase().replace(/[^a-z0-9]+/g, '-').repl
 // (from lib/) for the live map of classmates.
 function supabaseNet() {
   const TOK = 'bf-token';
-  let token = null, me = null, chan = null, sb = null, peersCb = null, lastPresence = null, joinGen = 0, retryT = 0, tries = 0;
+  let token = null, me = null, chan = null, sb = null, peersCb = null, lastPresence = null, joinGen = 0, retryT = 0, tries = 0, pos = {}, members = 0, flyers = 0, lastTrack = 0, trackSig = '', trackT = 0, lastSend = 0, myKey = '';
   const base = C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/';
   async function rpc(fn, args) {
     let r;
@@ -114,18 +114,25 @@ function supabaseNet() {
       if (gen !== joinGen) return;
       api.live = { state: 'CONNECTING', err: '' };
       const name = 'bf-' + clsKey(api.classCode || code);
-      const ch = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId } } }); chan = ch;
+      const ch = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId }, broadcast: { self: false } } }); chan = ch; myKey = api.uid + ':' + tabId;
       const emit = () => {
         if (gen !== joinGen) return;
-        const st = ch.presenceState(), out = [];
-        for (const key in st) { const meta = st[key][st[key].length - 1] || {}; out.push({ peer: key, isMe: key.startsWith(api.uid + ':'), sameTab: key === api.uid + ':' + tabId, presence: meta.p || {} }); }
+        const st = ch.presenceState(), out = [], now = Date.now();
+        for (const key in st) {
+          const meta = st[key][st[key].length - 1] || {}, pr = Object.assign({}, meta.p || {}), live = pos[key];
+          // the plane's position comes from the fast broadcasts; the slow presence copy is only a fallback
+          if (pr.f && live && now - live.at < 8000 && live.f.m === pr.f.m) pr.f = live.f;
+          out.push({ peer: key, isMe: key.startsWith(api.uid + ':'), sameTab: key === api.uid + ':' + tabId, presence: pr });
+        }
+        members = out.length; flyers = out.filter(o => o.presence.f).length;
         peersCb && peersCb(out);
       };
+      ch.on('broadcast', { event: 'pos' }, ({ payload }) => { if (gen !== joinGen || !payload || !payload.k) return; pos[payload.k] = { f: payload.f, at: Date.now() }; emit(); });
       // the live link's state, shown under the radar so a failed connection is visible instead of silent
       ch.on('presence', { event: 'sync' }, emit).subscribe(async (status, err) => {
         if (gen !== joinGen) return; // an old channel closing: not news
         api.live = { state: status, err: err ? String(err.message || err) : '' };
-        if (status === 'SUBSCRIBED') { tries = 0; if (lastPresence) await ch.track({ p: lastPresence }).catch(e => { api.live = { state: 'TRACK_FAILED', err: String(e && e.message || e) }; }); return; }
+        if (status === 'SUBSCRIBED') { tries = 0; lastTrack = 0; trackSig = ''; if (lastPresence) api.presence(lastPresence); return; }
         console.warn('Live map:', status, err || '', api.liveLog.slice(-3));
         if (/CLOSED|CHANNEL_ERROR|TIMED_OUT/.test(status)) {
           clearTimeout(retryT); const wait = Math.min(30, 2 ** Math.min(5, ++tries)) * 1000;
@@ -135,7 +142,30 @@ function supabaseNet() {
       });
       api.online = true;
     },
-    presence(p) { lastPresence = p; if (chan) chan.track({ p }).catch(() => { }); },
+    // Supabase's limits (free plan): each player may update presence only 5 times in 30 seconds, and the whole
+    // project may send about 100 messages a second. So:
+    //  - presence carries who you are and what you're doing (name, screen, plane, which flight), sent only when that
+    //    changes, at most once every 7 s, plus a rough position every 25 s while flying;
+    //  - the plane's position goes out as a broadcast, as often as the class size allows: every flyer's update
+    //    reaches everyone else, so the gap grows with flyers × listeners to stay under GAME_CONFIG.liveMsgsPerSec
+    //    (default 60), from 4 times a second for a few players to every few seconds for a whole class.
+    presence(p) {
+      lastPresence = p; if (!chan || !api.live || api.live.state !== 'SUBSCRIBED') return;
+      const now = Date.now(), f = p.f;
+      const slow = Object.assign({}, p, { f: f ? { m: f.m, x: f.x, y: f.y, h: f.h, p: f.p, v: f.v } : null });
+      const sig = JSON.stringify([p.n, p.s, p.t, p.b, f ? f.m : null]);
+      const due = sig !== trackSig || (f && now - lastTrack > 25000);
+      if (due) {
+        clearTimeout(trackT);
+        const go = () => { trackSig = sig; lastTrack = Date.now(); chan && chan.track({ p: slow }).catch(e => { api.live = { state: 'TRACK_FAILED', err: String(e && e.message || e) }; }); };
+        if (now - lastTrack >= 7000) go(); else trackT = setTimeout(() => api.presence(lastPresence), 7000 - (now - lastTrack));
+      }
+      if (f) {
+        const others = Math.max(0, members - 1), budget = +C.liveMsgsPerSec || 60;
+        const gap = others ? Math.min(10000, Math.max(250, 1000 * Math.max(1, flyers) * others / budget)) : 3000;
+        if (now - lastSend >= gap) { lastSend = now; chan.send({ type: 'broadcast', event: 'pos', payload: { k: myKey, f } }).catch(() => { }); }
+      }
+    },
   };
   return api;
 }

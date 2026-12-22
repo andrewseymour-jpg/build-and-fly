@@ -464,7 +464,7 @@ details.whyF .tip{margin-top:6px}
 #details span{color:#cfe3ec;font-size:12px}
 #fly.hide-info #hTop,#fly.hide-radar #radarBox,#fly.hide-details #details,#fly.hide-forces #forces,#fly.hide-ctrl #ctrl .row:not(.keep){display:none}
 #fly>canvas{cursor:grab}#fly.looking>canvas{cursor:grabbing}
-#keys{transition:opacity 1.2s}#keys.fade{opacity:0;pointer-events:none}#keys.off{display:none}
+#keys{transition:opacity 1.2s}#keys.under{opacity:.18;transition:opacity .3s}#keys.fade{opacity:0;pointer-events:none}#keys.off{display:none}
 .gauge{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-top:3px}
 .gauge i{display:block;height:100%;background:var(--ok)}
 #forces{left:50%;bottom:12px;transform:translateX(-50%);width:min(300px,36vw)}
@@ -475,9 +475,10 @@ details.whyF .tip{margin-top:6px}
 #ctrl button[aria-pressed=true]{background:var(--sun);color:#111}
 #ctrl button:disabled{opacity:.4}
 #landBtn{background:var(--coral)!important;font-size:20px!important;font-weight:700}
-#warn{left:50%;top:22%;transform:translateX(-50%);text-align:center;font-size:34px;font-weight:700;pointer-events:none}
-#warn div{padding:2px 16px;border-radius:8px;margin:4px 0}
-#warn .red{background:#d6402bdd}#warn .amb{background:#e08a00dd}#warn .blu{background:#0b3d57dd;font-size:22px}
+/* warnings sit just above the flight instruments, bottom left, newest at the bottom next to the gauges */
+#warn{left:12px;bottom:calc(var(--instH,250px) + 18px);width:var(--instW,386px);display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:18px;font-weight:700;line-height:1.25;pointer-events:none;z-index:3}
+#warn div{padding:6px 12px;border-radius:4px;border-left:5px solid #0006}
+#warn .red{background:#d6402bee;font-size:20px}#warn .amb{background:#e08a00ee}#warn .blu{background:#0b3d57e6;font-size:16px;font-weight:600}
 #keys{left:12px;top:50%;transform:translateY(-50%);font-family:B612;font-size:13px;max-width:220px}
 #keys kbd{background:#ffffff25;border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700}
 @media (max-height:720px){#keys{top:180px;transform:none;font-size:12px;line-height:1.3;padding:8px 10px}}
@@ -671,16 +672,16 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-22d"></script>
-<script src="js/net.js?v=2026-12-22d"></script>
-<script src="js/terrain.js?v=2026-12-22d"></script>
-<script src="js/geo.js?v=2026-12-22d"></script>
-<script src="js/physics.js?v=2026-12-22d"></script>
-<script src="js/questions.js?v=2026-12-22d"></script>
-<script src="js/models.js?v=2026-12-22d"></script>
-<script src="js/sound.js?v=2026-12-22d"></script>
-<script src="js/tunnel.js?v=2026-12-22d"></script>
-<script src="js/testpanel.js?v=2026-12-22d"></script>
-<script src="js/main.js?v=2026-12-22d"></script>
+<script src="js/config.js?v=2026-12-22h"></script>
+<script src="js/net.js?v=2026-12-22h"></script>
+<script src="js/terrain.js?v=2026-12-22h"></script>
+<script src="js/geo.js?v=2026-12-22h"></script>
+<script src="js/physics.js?v=2026-12-22h"></script>
+<script src="js/questions.js?v=2026-12-22h"></script>
+<script src="js/models.js?v=2026-12-22h"></script>
+<script src="js/sound.js?v=2026-12-22h"></script>
+<script src="js/tunnel.js?v=2026-12-22h"></script>
+<script src="js/testpanel.js?v=2026-12-22h"></script>
+<script src="js/main.js?v=2026-12-22h"></script>
 </body>
 </html>

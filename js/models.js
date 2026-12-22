@@ -357,11 +357,13 @@
     const lights = new T.InstancedMesh(new T.BoxGeometry(2.2, 1.2, 2.2), new T.MeshBasicMaterial({ color: 0xfff6c8 }), 64), d = new T.Object3D(); let n = 0;
     for (let z = -1380; z <= 1380; z += 120) for (const x of [-34, 34]) { d.position.set(x, 1.2, z); d.updateMatrix(); lights.setMatrixAt(n++, d.matrix); }
     lights.count = n; g.add(lights);
-    const thr = (z, col) => { for (let x = -26; x <= 26; x += 8.6) { const l = new T.Mesh(new T.BoxGeometry(3, 1.3, 3), new T.MeshBasicMaterial({ color: col })); l.position.set(x, 1.2, z); g.add(l); } };
+    const strip = [lights]; // the parts shown over the satellite map: runway, markings and lights
+    const thr = (z, col) => { for (let x = -26; x <= 26; x += 8.6) { const l = new T.Mesh(new T.BoxGeometry(3, 1.3, 3), new T.MeshBasicMaterial({ color: col })); l.position.set(x, 1.2, z); g.add(l); strip.push(l); } };
     thr(-1405, 0x40ff70); thr(1405, 0xff4040);
     const ws = windsock(); ws.position.set(-90, 0, -1150); g.add(ws); g.userData.windsock = ws; g.userData.hdg = hdg;
-    const rw = new T.Mesh(new T.BoxGeometry(60, 2, 2800), mat(0x3a3f46)); rw.position.y = 1; g.add(rw);
-    for (let i = -6; i <= 6; i++) { const s = new T.Mesh(new T.BoxGeometry(4, 2.4, 60), mat(0xffffff)); s.position.set(0, 1.1, i * 200); g.add(s); }
+    const rw = new T.Mesh(new T.BoxGeometry(60, 2, 2800), mat(0x3a3f46)); rw.position.y = 1; g.add(rw); strip.push(rw);
+    for (let i = -6; i <= 6; i++) { const s = new T.Mesh(new T.BoxGeometry(4, 2.4, 60), mat(0xffffff)); s.position.set(0, 1.1, i * 200); g.add(s); strip.push(s); }
+    g.userData.strip = new Set(strip);
     const tw = new T.Mesh(new T.CylinderGeometry(8, 10, 45, 6), mat(0xe9e4da)); tw.position.set(180, 22, 300); g.add(tw);
     const cab = new T.Mesh(new T.CylinderGeometry(14, 10, 10, 6), mat(0x2a6fdb)); cab.position.set(180, 50, 300); g.add(cab);
     const bcn = new T.Mesh(new T.OctahedronGeometry(3, 0), new T.MeshBasicMaterial({ color: 0x40ff70 })); bcn.position.set(180, 58, 300); g.add(bcn); g.userData.beacon = bcn;

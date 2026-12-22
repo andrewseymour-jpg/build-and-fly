@@ -197,7 +197,7 @@ async function joinRoom() {
 let lastPres = 0;
 function sendPresence(force) {
   if (!NET.online) return;
-  const now = performance.now(), gap = NET.mode === 'supabase' ? (CFG.presenceSeconds || 2) * 1000 : 400;
+  const now = performance.now(), gap = NET.mode === 'supabase' ? 100 : 400; // Supabase: net.js decides how often each kind of update really goes out
   if (!force && now - lastPres < gap) return; lastPres = now;
   const p = { n: G.name.slice(0, 40), b: G.build, s: screen }; if (isTeacher()) p.t = 1; // the teacher shows up to the class like everyone else, marked as the teacher
   if (F && F.live) { const st = F.st; p.f = { x: Math.round(st.x), y: Math.round(st.y), h: Math.round(st.h), p: +st.psi.toFixed(3), g: +st.gam.toFixed(3), k: +F.c.bank.toFixed(2), v: Math.round(st.v), gx: +((st.gx || 0)).toFixed(1), gy: +((st.gy || 0)).toFixed(1), m: F.m.id, th: +F.c.th.toFixed(2), gd: F.c.gear === false ? 0 : 1 }; }
@@ -1337,6 +1337,32 @@ const CAUSE = {
   fuel: { short: 'Out of fuel', title: 'Out of fuel' }, stall: { short: 'Stall', title: 'Stalled into the ground' }, crash: { short: 'Hit ground', title: 'Hit the ground too hard' },
   hypoxia: { short: 'Hypoxia', title: 'Pilot blacked out (no oxygen)' }, dark: { short: 'Duty limit', title: 'Over the 15-hour duty limit' }, field: { short: 'Field landing', title: 'Safe landing in a field, but not at the airport' }, belly: { short: 'Belly landing', title: 'Landed with the wheels still up' }, ditch: { short: 'Ditched', title: 'Ditched in the water (wheels up)' }, flip: { short: 'Flipped in water', title: 'Landed in the water and flipped over' }, quit: { short: 'Quit', title: 'Flight cancelled' }, wrong: { short: 'Wrong airport', title: 'Landed at the wrong airport' },
 };
+// Camera-relative drawing. The map is 1000+ km across and graphics cards keep only about 7 digits, so a point
+// 600 km from the map's origin is rounded to about 6 cm, a little differently every frame: the land, forests and
+// hills shook as you flew. Meshes made in map coordinates (the ground, and the instanced hills, forests, trees,
+// towns, boats, turbines and clouds) sit at a whole-metre point next to the camera (ORIG) and their shader takes
+// that point off each vertex first. Subtracting two nearby float numbers is exact, so nothing near you jitters.
+const ORIG = { value: new T.Vector3() }, RELS = [];
+function relDraw(mesh) {
+  const m = mesh.material, prev = m.onBeforeCompile, key = String(prev);
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    sh.uniforms.uOrig = ORIG;
+    sh.vertexShader = 'uniform vec3 uOrig;\n' + sh.vertexShader.replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
+      #ifdef USE_INSTANCING
+        mvPosition = instanceMatrix * mvPosition;
+      #endif
+      mvPosition.xyz -= uOrig;
+      mvPosition = modelViewMatrix * mvPosition;
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+  m.customProgramCacheKey = () => 'rel:' + key;
+  mesh.frustumCulled = false; RELS.push(mesh); return mesh;
+}
+function relOrigin(cam) {
+  ORIG.value.set(Math.round(cam.position.x), Math.round(cam.position.y), Math.round(cam.position.z));
+  for (const o of RELS) { o.position.copy(ORIG.value); o.updateMatrix(); }
+}
 function buildWorld() {
   if (W3.built) return;
   const sc = new T.Scene();
@@ -1364,8 +1390,9 @@ function buildWorld() {
       vec3 dtl = texture2D(detail, vUv * dRep).rgb; float land = step(diffuseColor.b + 0.02, diffuseColor.r);
       diffuseColor.rgb *= mix(vec3(1.0), dtl * 1.12, land * 0.55);`);
   };
-  const ground = new T.Mesh(new T.PlaneGeometry(gw, gh), gm);
-  ground.rotation.x = -Math.PI / 2; ground.position.set(x0 + gw / 2, 0, -(y0 + gh / 2)); sc.add(ground);
+  // small triangles (about 10 km), in map coordinates, drawn camera-relative (see relDraw)
+  const gGeo = new T.PlaneGeometry(gw, gh, Math.ceil(gw / 10000), Math.ceil(gh / 10000)); gGeo.rotateX(-Math.PI / 2); gGeo.translate(x0 + gw / 2, 0, -(y0 + gh / 2));
+  const ground = relDraw(new T.Mesh(gGeo, gm)); sc.add(ground);
   const sea = new T.Mesh(new T.PlaneGeometry(6e6, 6e6), new T.MeshLambertMaterial({ color: 0x7fb8d8 }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -20; sc.add(sea);
   // the sea is a backdrop: drawn first and never hides anything (some GPUs can't tell 20 m apart at these distances)
@@ -1383,14 +1410,14 @@ function buildWorld() {
     dummy.position.set(x, -10, -y); dummy.scale.set(r, hh, r); dummy.rotation.y = rnd() * 6; dummy.updateMatrix(); hills.setMatrixAt(n, dummy.matrix);
     col.setHex(hcols[n % hcols.length]); hills.setColorAt(n, col); n++;
   }
-  hills.count = n; sc.add(hills); W3.flat.push(hills);
+  hills.count = n; relDraw(hills); sc.add(hills); W3.flat.push(hills);
   const cloudN = 520, clouds = new T.InstancedMesh(M.cloudGeo(), new T.MeshPhongMaterial({ color: 0xffffff, flatShading: true, shininess: 0, emissive: 0x556070 }), cloudN);
   seed = 4242;
   for (let i = 0; i < cloudN; i++) { const s = 600 + rnd() * 1800; dummy.position.set(x0 + rnd() * gw, 1600 + rnd() * 2600, -(y0 + rnd() * gh)); dummy.scale.set(s * 1.4, s * 0.7, s); dummy.rotation.y = rnd() * 6; dummy.updateMatrix(); clouds.setMatrixAt(i, dummy.matrix); }
-  sc.add(clouds);
+  relDraw(clouds); sc.add(clouds);
   W3.clouds = { mesh: clouds, hidden: new Set(), t: 0, list: Array.from({ length: cloudN }, (_, i) => { const m = new T.Matrix4(); clouds.getMatrixAt(i, m); const p = new T.Vector3().setFromMatrixPosition(m); const sx = new T.Vector3().setFromMatrixColumn(m, 0).length(); return { m, inv: m.clone().invert(), p, r: sx * 1.6 }; }) };
   // airports, towns and labels
-  Object.values(AIR).forEach(a => { const ap = M.airport(a.rw); ap.position.set(a.x, 0, -a.y); sc.add(ap); W3.flat.push(ap); W3.airports.push(ap); const lb = M.label(a.name + ' ' + a.code, '#ffffff', '#c2187fcc'); lb.position.set(a.x, 900, -a.y); lb.userData.air = a; sc.add(lb); W3.labels.push(lb); });
+  Object.values(AIR).forEach(a => { const ap = M.airport(a.rw); ap.userData.air = a; ap.position.set(a.x, 0, -a.y); sc.add(ap); W3.flat.push(ap); W3.airports.push(ap); const lb = M.label(a.name + ' ' + a.code, '#ffffff', '#c2187fcc'); lb.position.set(a.x, 900, -a.y); lb.userData.air = a; sc.add(lb); W3.labels.push(lb); });
   buildDetail(sc, isLand, x0, y0, gw, gh);
   W3.scene = sc; W3.cam = new T.PerspectiveCamera(60, 1, 1, 500000);
   // your own plane is drawn in a second pass on top of everything, with a close-range camera for sharp depth:
@@ -1404,7 +1431,7 @@ const LIGHTHOUSES = [[-63.916, 44.492], [-66.155, 43.794], [-59.952, 45.907], [-
 const WIND_FARMS = [[-64.27, 45.85], [-65.80, 43.62], [-62.21, 45.56], [-66.05, 44.53], [-64.87, 45.97], [-63.42, 45.36]];
 function buildDetail(sc, isLand, x0, y0, gw, gh) {
   let seed = 31337; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const d = new T.Object3D(), col = new T.Color(), add = m => { sc.add(m); W3.flat.push(m); return m; };
+  const d = new T.Object3D(), col = new T.Color(), add = m => { if (m.isInstancedMesh) relDraw(m); sc.add(m); W3.flat.push(m); return m; };
   const flatMat = () => new T.MeshLambertMaterial({ flatShading: true });
   // forest patches across the land, seen from altitude as dark green clumps
   const fN = 3200, forest = new T.InstancedMesh(M.forestGeo(), flatMat(), fN); let n = 0;
@@ -1468,8 +1495,7 @@ function buildDetail(sc, isLand, x0, y0, gw, gh) {
   const rm = new T.MeshLambertMaterial({ color: 0xf4f6f8, flatShading: true });
   W3.turbs = turbs.map(t => { const r = new T.Mesh(M.rotorGeo(), rm); r.rotation.order = 'YXZ'; r.userData.spin = rnd() * 6; add(r); return Object.assign(t, { rotor: r }); });
   // your plane's shadow on the ground, for judging landings
-  W3.shadow = new T.Mesh(new T.CircleGeometry(1, 14), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }));
-  W3.shadow.rotation.order = 'YXZ'; sc.add(W3.shadow);
+  // (made for each flight by makeShadow, in the plane's own shape)
   windProps();
 }
 // point windsocks and turbines with the day's weather
@@ -1563,11 +1589,11 @@ function startFlight(mid) {
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null, test: s0.problems.length > 0 };
     setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
-    W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
+    W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0; makeShadow(); resetTraffic();
     W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
     (W3.rings || []).forEach(r => W3.scene.remove(r)); W3.rings = F.course.map(p => { const r = M.ring(RING_R); r.position.set(p.x, p.h, -p.y); r.rotation.y = -p.dir; W3.scene.add(r); return r; });
     if (!W3.ringLabel) { W3.ringLabel = M.label('Ring 1', '#1b1b1b', '#ffd23fe6'); W3.scene.add(W3.ringLabel); } W3.ringLabel.visible = true;
-    W3.flat.forEach(o => o.visible = !ces); placeSpot();
+    W3.flat.forEach(o => o.visible = !ces); airportsFor(ces); placeSpot();
     W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, null);
     $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium')); $('cesium').after($('wxTint'));
     $('cesium').hidden = $('cesCredit').hidden = !ces;
@@ -1592,10 +1618,10 @@ function startFlight(mid) {
     st: { x: q1.x, y: q1.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
   setWind(missionWx(m)); setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
-  W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
+  W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0; makeShadow(); resetTraffic();
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
   m.legs.slice(1).forEach((id, i) => { const bc = M.beacon(i === m.legs.length - 2 ? 0xff5a36 : 0xffd23f); bc.position.set(AIR[id].x, ces ? AIR[id].elev : 0, -AIR[id].y); W3.scene.add(bc); W3.beacons.push(bc); });
-  W3.flat.forEach(o => o.visible = !ces); placeSpot();
+  W3.flat.forEach(o => o.visible = !ces); airportsFor(ces); placeSpot();
   W3.labels.forEach(lb => lb.position.y = (ces ? lb.userData.air.elev : 0) + 900); placeZones(ces, AIR[m.legs[m.legs.length - 1]]);
   $('fly').classList.add('on'); const r = renderer(); $('fly').prepend(r.domElement); $('fly').prepend($('cesium')); $('cesium').after($('wxTint'));
   $('cesium').hidden = $('cesCredit').hidden = !ces;
@@ -2173,7 +2199,10 @@ function hud() {
   const l = landable(); if (l === 'ok') F.cleared = true; if (l) live.push(l === 'ok' ? ['blu', 'Cleared to land: press L'] : ['amb', l]);
   $('landBtn').hidden = l !== 'ok';
   for (let i = warns.length - 1; i >= 0; i--) if (warns[i].until < now) warns.splice(i, 1);
-  $('warn').innerHTML = live.concat(warns.map(w => [w.cls, w.text])).slice(0, 3).map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join('');
+  // the newest messages first in the list, and the live ones (stall, oxygen, landing) closest to the gauges
+  const wl = warns.map(w => [w.cls, w.text]).slice(-2).concat(live).slice(-3), wh = wl.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join('');
+  if (wh !== W3.warnH) { W3.warnH = wh; $('warn').innerHTML = wh; } kg.classList.toggle('under', wl.length > 0);
+  const ib = $('inst'), iw = ib.offsetWidth, ih = ib.offsetHeight; if (iw !== W3.instW || ih !== W3.instH) { W3.instW = iw; W3.instH = ih; const fl = $('fly').style; fl.setProperty('--instW', iw + 'px'); fl.setProperty('--instH', ih + 'px'); }
   radar();
 }
 function forces(o) {
@@ -2310,6 +2339,89 @@ function placeZones(ces, dest) {
     for (const k of ['edge', 'fill', 'far']) z.userData[k].material.color.setHex(isDest ? 0xff5a36 : 0xffd23f);
   }
 }
+// Your plane's shadow: a copy of the plane flattened onto the ground (sun straight overhead), so it has the
+// plane's real outline and banks, pitches, folds its gear and moves its control surfaces with it. The stencil
+// lets each pixel darken once, so parts that overlap don't make darker patches.
+function makeShadow() {
+  if (W3.shadow) W3.scene.remove(W3.shadow);
+  const mat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false,
+    stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc, stencilZPass: T.ReplaceStencilOp });
+  const body = M.plane(G.build), nodes = [], skip = new Set();
+  body.traverse(o => {
+    nodes.push(o);
+    const m = o.material;
+    // flames, glows and see-through propeller discs cast no shadow
+    if (o.isMesh && m && (m.blending === T.AdditiveBlending || (m.transparent && m.opacity < 0.6))) skip.add(o);
+    if (o.isMesh) o.material = mat; else if (o.isSprite || o.isLine || o.isPoints) skip.add(o);
+  });
+  const flat = new T.Group(); flat.add(body); flat.scale.set(1, 0.002, 1);
+  flat.userData = { body, nodes, skip, mat }; W3.scene.add(flat); W3.shadow = flat;
+}
+// copy the real plane's pose and moving parts onto the shadow
+function poseShadow(real) {
+  const u = W3.shadow.userData, src = []; real.traverse(o => src.push(o));
+  if (src.length !== u.nodes.length) return;
+  for (let i = 1; i < src.length; i++) { const a = src[i], b = u.nodes[i]; b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); b.visible = a.visible && !u.skip.has(b); }
+  u.body.quaternion.copy(real.quaternion);
+}
+// ---------- Other traffic: airliners high overhead and the odd small plane ----------
+// Background scenery only: they fly straight across, never land, can't be hit and don't show on the radar.
+// Airliners cruise at 9–12 km with contrails, so you see them far off; small planes pass a few km away,
+// never at your height. At most 2 of each at a time, each passing within about 4–15 km of you.
+const TRAFFIC = {
+  jet: { max: 2, every: [35, 110], build: { span: 10, chord: 1.4, inc: 2, nose: 0.6, tail: 1, sweep: 28, fus: 'ranger', eng: 'fan', tank: 't400', ap: false, paint: 'white' }, scale: 3.6, v: [220, 245], h: [9000, 11800] },
+  ga: { max: 2, every: [50, 160], build: { span: 10, chord: 1.2, inc: 2, nose: 0.5, tail: 1, sweep: 0, fus: 'trainer', eng: 'flat4', tank: 't100', ap: false, paint: 'white' }, scale: 1, v: [50, 65], h: [500, 2200] },
+};
+const rr = (a, b) => a + Math.random() * (b - a);
+function resetTraffic() {
+  (W3.traffic || []).forEach(t => W3.scene.remove(t.g));
+  W3.traffic = []; W3.trafficNext = { jet: rr(12, 30), ga: rr(25, 70) };
+}
+function spawnTraffic(kind) {
+  const k = TRAFFIC[kind], st = F.st, b = Object.assign({}, k.build);
+  if (kind === 'ga') b.paint = ['white', 'red', 'blue', 'yellow', 'green'][Math.random() * 5 | 0];
+  const inner = M.plane(b); inner.scale.setScalar(k.scale); M.setGear(inner, 1); // gear up, cruising
+  const g = new T.Group(); g.add(inner);
+  let h = rr(k.h[0], k.h[1]);
+  if (kind === 'ga' && Math.abs(h - st.h) < 400) h = st.h + (st.h > 1300 ? -500 : 500); // never at your height
+  if (kind === 'jet') { // contrails behind the engines: long, thin, fading with distance into the fog
+    const cm = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false });
+    for (const sx of [-1, 1]) { const c = new T.Mesh(new T.CylinderGeometry(2.5, 14, 2400, 6, 1, true), cm); c.rotation.x = Math.PI / 2; c.position.set(sx * 9, 0, 1220); g.add(c); }
+  }
+  // start 25–45 km away and aim at a point 4–15 km to one side of you, so it crosses your view
+  const ang = Math.random() * Math.PI * 2, R = rr(25000, 45000), sx = st.x + Math.sin(ang) * R, sy = st.y + Math.cos(ang) * R;
+  const side = (Math.random() < 0.5 ? -1 : 1) * rr(4000, 15000), ax = st.x + Math.cos(ang) * side, ay = st.y - Math.sin(ang) * side;
+  const psi = Math.atan2(ax - sx, ay - sy);
+  const t = { kind, g, inner, x: sx, y: sy, h, psi, v: rr(k.v[0], k.v[1]), age: 0 };
+  g.rotation.y = -psi; W3.scene.add(g); W3.traffic.push(t);
+}
+function stepTraffic(rdt, rt) {
+  if (!W3.traffic) resetTraffic();
+  const st = F.st, dt = rdt * Math.min(F.warp || 1, 20);
+  for (const kind in TRAFFIC) {
+    W3.trafficNext[kind] -= rdt;
+    if (W3.trafficNext[kind] <= 0) { const k = TRAFFIC[kind]; W3.trafficNext[kind] = rr(k.every[0], k.every[1]); if (W3.traffic.filter(t => t.kind === kind).length < k.max) spawnTraffic(kind); }
+  }
+  for (let i = W3.traffic.length - 1; i >= 0; i--) {
+    const t = W3.traffic[i]; t.age += dt;
+    t.x += Math.sin(t.psi) * t.v * dt; t.y += Math.cos(t.psi) * t.v * dt;
+    t.g.position.set(t.x, t.h, -t.y);
+    const d = Math.hypot(t.x - st.x, t.y - st.y);
+    if (d > 60000 && t.age > 30) { W3.scene.remove(t.g); W3.traffic.splice(i, 1); continue; }
+    if (d < 15000) M.animate(t.inner, rt, 0.75, {}); // propeller, jets and blinking lights, only when close enough to see
+  }
+}
+// Satellite map: the airports show only their runway, markings and lights, sitting on the real ground, and only
+// within 30 km (the Three.js layer is drawn over the satellite picture, so a runway further off could show
+// through hills). On the chart map the whole airport shows.
+function airportsFor(ces) {
+  for (const ap of W3.airports) {
+    const a = ap.userData.air, strip = ap.userData.strip;
+    ap.position.y = ces ? (a.elev || 0) - 2 : 0;
+    ap.children.forEach(c => { c.visible = !ces || strip.has(c); });
+    ap.visible = true;
+  }
+}
 // Flying through a cloud: clouds have no edges to hit, and inside one the view fills with the cloud's colour.
 // The camera is tested against the puffs the cloud is built from (in the cloud's own shape), so it fades in at the
 // cloud's surface and is thickest in the middle. On rain days the cloud deck does the same as you climb through it.
@@ -2334,25 +2446,6 @@ function cloudFog(rdt) {
 }
 // Clouds never hide an airport name: any cloud between the camera and a label is tucked away until the view clears.
 const ZERO_M = new T.Matrix4().makeScale(0, 0, 0);
-function clearLabelSight(rt) {
-  const C = W3.clouds; if (!C || rt - C.t < 0.3) return; C.t = rt;
-  const cam = W3.cam.position, want = new Set(), ab = new T.Vector3(), ap = new T.Vector3();
-  for (const lb of W3.labels) {
-    if (!lb.visible) continue;
-    ab.subVectors(lb.position, cam); const len2 = ab.lengthSq(); if (len2 < 1) continue;
-    for (let i = 0; i < C.list.length; i++) {
-      const c = C.list[i]; ap.subVectors(c.p, cam);
-      const t = ap.dot(ab) / len2; if (t <= 0 || t >= 1.05) continue; // only clouds in front of the label
-      const dx = ap.x - ab.x * t, dy = ap.y - ab.y * t, dz = ap.z - ab.z * t;
-      const r = c.r + 0.02 * Math.sqrt(len2) * t; // a little margin that grows with distance, for the label's own size
-      if (dx * dx + dy * dy + dz * dz < r * r) want.add(i);
-    }
-  }
-  let changed = false;
-  for (const i of C.hidden) if (!want.has(i)) { C.mesh.setMatrixAt(i, C.list[i].m); changed = true; }
-  for (const i of want) if (!C.hidden.has(i)) { C.mesh.setMatrixAt(i, ZERO_M); changed = true; }
-  C.hidden = want; if (changed) C.mesh.instanceMatrix.needsUpdate = true;
-}
 // ---------- Sky: time of day, rain and thunderstorms ----------
 // The game day is the longest day of the year. In Halifax the sun rises about 05:30 and sets about 21:00
 // (Atlantic Daylight Time); farther west it rises and sets later on the same clock (Toronto about an hour later).
@@ -2581,7 +2674,7 @@ function drawSky(rt) {
   if (F.ces && TER.weather) TER.weather(W.rain);
 }
 function draw3D(rt) {
-  clearLabelSight(rt); cloudFog(Math.min(0.1, rt - (W3.fogT || rt))); W3.fogT = rt;
+  cloudFog(Math.min(0.1, rt - (W3.fogT || rt))); W3.fogT = rt;
   if (W3.zones) for (const z of W3.zones) { const k = z.userData.dest ? 0.5 + 0.5 * Math.sin(rt * 3) : 0; z.userData.edge.material.opacity = 0.65 + 0.35 * k; z.userData.fill.material.opacity = (z.userData.dest ? 0.14 : 0.08) + 0.08 * k;
     const d = W3.cam.position.distanceTo(z.position); z.userData.far.material.opacity = clamp((d - 6000) / 10000, 0, 1) * (z.userData.dest ? 0.75 : 0.45); }
   const st = F.st, c = F.c, p = W3.plane, yo = F.ces ? 0 : 2; // chart map: the ground sits 2 m up
@@ -2591,8 +2684,10 @@ function draw3D(rt) {
   p.rotation.y = -st.psi; p.rotation.x = st.gam + (c.aoa - s_inc()) * Math.PI / 180 * Math.cos(c.bank); p.rotation.z = -c.bank;
   M.animate(p, rt, st.fuel > 0 ? c.th : 0, { roll: (KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0), pitch: ((KEYS.ArrowUp ? 1 : 0) - (KEYS.ArrowDown ? 1 : 0)) * (pilot() ? -1 : 1), yaw: ((KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0)) * 0.4 });
   // shadow on the ground: fades out as you climb
-  if (W3.shadow) { const agl = st.h - F.gnd, op = F.ces ? 0 : 0.32 * clamp(1 - agl / 150, 0, 1); W3.shadow.visible = op > 0.01;
-    if (op > 0.01) { W3.shadow.material.opacity = op; W3.shadow.position.set(st.x, F.gnd + yo + 0.6, -st.y); W3.shadow.rotation.set(-Math.PI / 2, -st.psi, 0); W3.shadow.scale.set(G.build.span * 0.5 * Math.abs(Math.cos(c.bank)), F.s.F.len * 0.55, 1); } }
+  if (W3.shadow) { const agl = st.h - F.gnd, op = 0.32 * clamp(1 - agl / 150, 0, 1); W3.shadow.visible = op > 0.01;
+    if (op > 0.01) { W3.shadow.userData.mat.opacity = op; W3.shadow.position.set(st.x, F.gnd + yo + 0.6, -st.y); poseShadow(p); } }
+  stepTraffic(F.lastRdt || 0.016, rt);
+  if (F.ces) for (const ap of W3.airports) ap.visible = Math.abs(ap.position.x - st.x) + Math.abs(ap.position.z + st.y) < 30000;
   // wind turbines turn with the wind (only the nearby ones, to save time), airport beacons flash
   if (W3.turbs) { const spin = Math.min(2.2, P.WIND.base * 0.16 + 0.2) * (F.lastRdt || 0.016); for (const t of W3.turbs) { const near = Math.abs(t.x - st.x) + Math.abs(t.y - st.y) < 40000; t.rotor.visible = near && !F.ces; if (near) { t.rotor.userData.spin += spin; t.rotor.rotation.z = t.rotor.userData.spin; } } }
   for (const ap of W3.airports) { const b = ap.userData.beacon; if (b) b.material.color.setHex((rt % 2) < 1 ? 0x40ff70 : 0xffffff); }
@@ -2799,7 +2894,7 @@ function frame(now) {
     if (F.ces) { W3.cam.updateMatrixWorld(); const [lo, la] = fromXY(F.st.x, F.st.y); TER.sync(W3.cam, lo, la, F.st.x, -F.st.y, (F.clock0 - 6) * 3600 + F.t); TER.render(); }
     W3.fgHemi.intensity = Math.max(0.32, W3.hemi.intensity); W3.fgSun.color.copy(W3.sun.color); W3.fgSun.intensity = Math.max(0.12, W3.sun.intensity); W3.fgSun.position.copy(W3.sun.position);
     W3.fgCam.position.copy(W3.cam.position); W3.fgCam.quaternion.copy(W3.cam.quaternion); W3.fgCam.aspect = W3.cam.aspect; W3.fgCam.updateProjectionMatrix();
-    r.autoClear = false; r.clear(); r.render(W3.scene, W3.cam); r.clearDepth(); r.render(W3.fg, W3.fgCam); r.autoClear = true;
+    relOrigin(W3.cam); r.autoClear = false; r.clear(); r.render(W3.scene, W3.cam); r.clearDepth(); r.render(W3.fg, W3.fgCam); r.autoClear = true;
     if ((hudT += rdt) > 0.1) { hudT = 0; hud(); }
     sendPresence(false);
   } else if (screen === 'tunnel' && !$('fly').classList.contains('on')) {
@@ -3057,7 +3152,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, relOrigin: c => typeof relOrigin === "function" && relOrigin(c), endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }
