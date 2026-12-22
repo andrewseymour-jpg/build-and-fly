@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '$' + Math.round(n).toLocaleString('en-CA');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const START = 600, MISSION_BONUS = 150, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04, belly: 0.08, ditch: 0.08, flip: 0.12 };
+const START = 600, MISSION_BONUS = 500, SET_BONUS = 5000, DAY_H = 15, PAY = { 1: 50, 2: 90, 3: 135 }, REPAIR = { crash: 0.12, stall: 0.12, fuel: 0.12, hypoxia: 0.12, field: 0.04, belly: 0.08, ditch: 0.08, flip: 0.12 };
 
 // ---------- Geography (equirectangular metres around the middle of the route) ----------
 const LON0 = -71.25, LAT0 = 45.5, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 110574;
@@ -119,6 +119,16 @@ const localKey = () => NET.classLogin ? (NET.uid ? KEY + ':' + NET.uid : null) :
 function loadLocal() { const k = localKey(); if (!k) return null; try { const s = JSON.parse(localStorage.getItem(k) || 'null'); if (s && s.v === 1) return s; } catch (e) { } return null; }
 // Budget = start money + everything earned − bills (fuel and repairs). Bills never take it below the start money.
 const budget = () => START + G.earned - (G.spent || 0);
+// One-time bonus for finishing a whole set: every short hop, and every mission on the Road to Toronto. G.sets remembers what was paid.
+const SETS = [{ id: 'hops', name: 'all the short hops', list: HOPS }, { id: 'road', name: 'the Road to Toronto', list: MISSIONS }];
+function paySets() {
+  G.sets = G.sets || {};
+  const paid = SETS.filter(x => !G.sets[x.id] && x.list.every(m => (G.done || []).includes(m.id)));
+  for (const x of paid) { G.sets[x.id] = true; G.earned += SET_BONUS; }
+  return paid;
+}
+// students who finished a set before this bonus existed get it when they sign in
+function backPaySets() { const p = paySets(); if (p.length) toast(p.map(x => 'Bonus for finishing ' + x.name + ': +' + money(SET_BONUS)).join('. ') + '!', 8); }
 function charge(amount) { const room = Math.max(0, G.earned - (G.spent || 0)); const c = Math.min(Math.round(amount), room); G.spent = (G.spent || 0) + c; return c; }
 
 // ---------- Networking (see net.js): Supabase, claude.ai artifact, or offline ----------
@@ -161,6 +171,7 @@ async function connect() {
     netReady = true;
   } catch (e) { netReady = false; }
   if (!G.name && NET.profileName) G.name = String(NET.profileName).slice(0, 20);
+  if (!DEMO) backPaySets();
   if (!G.name && !DEMO) showSignIn(); else if (!DEMO || !G.name) $('signin').classList.remove('on');
   renderAll();
   if (G.name) save();
@@ -173,6 +184,7 @@ async function afterClassLogin() {
   const best = [remote, local].filter(x => x && x.v === 1).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
   G = Object.assign(fresh(), best || {}); G.build = sanitizeBuild(G.build);
   G.name = NET.profileName; G.cls = NET.classCode;
+  backPaySets();
   try { localStorage.setItem('bf-lastcode', NET.classCode); } catch (e) { }
   netReady = true;
   $('signin').classList.remove('on');
@@ -1051,10 +1063,11 @@ function renderMissions() {
   const shortTo = a => ({ 'Charlottetown': 'CHARLOTTETWN', 'Québec City': 'QUEBEC CITY' })[a.name] || a.name.replace('é', 'E');
   const line = mm => { const [st, sc] = stat(mm), to = AIR[mm.legs[mm.legs.length - 1]];
     return `<button class="drow ${sc}${mm.id === selMission ? ' sel' : ''}" data-m="${mm.id}" aria-label="${esc(codes[mm.id] + ', ' + mm.name + ', ' + AIR[mm.legs[0]].name + ' to ' + to.name + ', ' + Math.round(mm.km) + ' km, departs ' + hhmm(missionDepart(mm).h) + ', ' + missionWx(mm).name + ', ' + st.toLowerCase())}">${flaps(mm.id + 'c', codes[mm.id], 5)}${flaps(mm.id + 'f', mm.legs[0], 3)}${flaps(mm.id + 't', shortTo(to), 12)}${flaps(mm.id + 'd', hhmm(missionDepart(mm).h), 5)}<span class="dwx" title="${esc(missionWx(mm).name)}">${ico(wxIco(mm))}</span>${flaps(mm.id + 's', st, 8)}</button>`; };
+  const setTxt = x => { const n = x.list.filter(m => G.done.includes(m.id)).length; return n === x.list.length ? 'all done ✓' : `finish all ${x.list.length} for ${money(SET_BONUS)} (${n} so far)`; };
   const board = `<div class="dep" role="group" aria-label="Departures board"><div class="depHead"><span class="depT">${ico('plane')} Departures</span><span class="depClock">${hhmm(new Date().getHours() + new Date().getMinutes() / 60)}</span></div>
     <div class="dcols" aria-hidden="true"><span>Flight</span><span>From</span><span>To</span><span>Time</span><span>Wx</span><span>Status</span></div>
-    <div class="dsec">Short hops · 20 to 60 min · race the class ghosts</div>${HOPS.map(line).join('')}
-    <div class="dsec">Road to Toronto · one at a time</div>${MISSIONS.map(line).join('')}</div>`;
+    <div class="dsec">Short hops · ${setTxt(SETS[0])}</div>${HOPS.map(line).join('')}
+    <div class="dsec">Road to Toronto · ${setTxt(SETS[1])}</div>${MISSIONS.map(line).join('')}</div>`;
   // the selected flight, in plain words
   const sm = missionOf(selMission) || HOPS[0], [sst] = stat(sm), done = G.done.includes(sm.id), open = isOpen(sm), r = rOf(sm);
   const canFly = !s.problems.length && s.cost <= budget();
@@ -1695,6 +1708,7 @@ function endFlight(res, note) {
   const grade = success ? landGrade(F.touch) : null;
   F.landPay = 0;
   if (grade) { F.landPay = LAND_PAY[grade]; G.earned += F.landPay; } // paid on every landing you fly yourself
+  F.sets = success ? paySets() : [];
   if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
@@ -1725,7 +1739,7 @@ function showDebrief(res, note, bonus, rec) {
   const C = CAUSE[res];
   $('dbBox').innerHTML = `<h2>${success ? (F.touch && F.touch.crash ? 'Made it, with a crash landing' : 'Mission complete!') : esc(C.title)}</h2>
     ${success && F.raceNote ? `<p class="raceNote">${F.raceNote}</p>` : ''}
-    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${F.landPay ? ' Landing bonus: <b style="color:var(--sun)">+' + money(F.landPay) + '</b>.' : landGrade(F.touch) ? ' (No landing bonus: you already earned it on this flight. A smoother landing pays the difference.)' : ''}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${F.unlocked && F.unlocked.length ? `<p class="unlk">${ico('unlock')} Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
+    ${success ? `<p style="margin:0">You flew ${esc(F.m.name)} in ${F.m.hop ? fmtT(F.t) : (F.t / 3600).toFixed(1) + ' hours'} with ${Math.round(st.fuel / P.FUEL_KG_PER_L)} L to spare. ${esc(touchText(F.touch))}${F.landPay ? ' Landing bonus: <b style="color:var(--sun)">+' + money(F.landPay) + '</b>.' : landGrade(F.touch) ? ' (No landing bonus: you already earned it on this flight. A smoother landing pays the difference.)' : ''}${bonus ? ' First-time bonus: <b style="color:var(--sun)">+' + money(bonus) + '</b>.' : ''}</p>${(F.sets || []).map(x => `<p class="unlk">${ico('unlock')} You finished ${x.name}! Bonus: +${money(SET_BONUS)}</p>`).join('')}${F.unlocked && F.unlocked.length ? `<p class="unlk">${ico('unlock')} Unlocked: ${F.unlocked.map(esc).join(' · ')}</p>` : ''}` : `<p style="margin:0">${esc(note || '')} ${esc(tips[res] || '')}</p>`}
     <div class="res">${[[Math.round(km) + ' km', 'Distance flown'], [Math.round(usedL) + ' L', 'Fuel used'], [per100 ? per100.toFixed(1) + ' L' : '–', 'Per 100 km'], [Math.round(F.maxH) + ' m', 'Highest altitude'], [(F.t / 3600).toFixed(1) + ' h', 'Flight time']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${!success && F.wx && F.t - F.wx.lastIn < 60 ? '<p class="tip" style="margin:0">⛈ You were in a thunderstorm. Its updrafts and downdrafts can be stronger than a small plane can climb, and the bumps can stall the wing. Pilots stay about 20 km away and fly around storms.</p>' : ''}
     <div class="tip">Bills: fuel ${money(rec.fuelBill)} (${rec.used} L at $${fuelPrice(G.build).toFixed(2)}/L)${rec.repair ? ' · repairs ' + money(rec.repair) : ''}${rec.hail ? ' · hail damage ' + money(rec.hail) + ' (already paid)' : ''}. ${rec.fuelBill + rec.repair > 0 ? 'Your budget is now ' + money(budget()) + '.' : ''}${G.spent >= G.earned && (rec.fuelBill + rec.repair) > 0 ? ' Bills never drop you below the ' + money(START) + ' starting budget.' : ''}</div>
@@ -3022,6 +3036,7 @@ function testFinish(m) {
   if (G.done.includes(m.id)) return;
   G.done.push(m.id); G.earned += m.hop ? HOP_BONUS : MISSION_BONUS;
   G.proven = G.proven || {}; G.proven[m.id] = { build: Object.assign({}, G.build), at: Date.now(), h: 0 };
+  paySets();
   addFlown(G.build, m.name);
 }
 function testJump() {
