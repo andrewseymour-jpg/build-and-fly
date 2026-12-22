@@ -86,7 +86,8 @@ const Q_BASE = 12, Q_PER_FLIGHT = 8, Q_PER_DAY = 5, LONG_NEEDS_HOPS = 2;
 const paced = () => !DEMO && !(CLS && CLS.pace === 'open');
 const qUsed = () => Object.values(G.qs || {}).reduce((a, r) => a + (r.n || 0), 0);
 const qAllow = () => Q_BASE + (G.qBonus || 0) + Q_PER_FLIGHT * (G.done || []).length + Q_PER_DAY * Math.max(0, (G.days || []).length - 1);
-const qLeft = () => paced() ? Math.max(0, qAllow() - qUsed()) : Infinity;
+const qLeft = () => paced() && !G.allClear ? Math.max(0, qAllow() - qUsed()) : Infinity; // every question answered right: no more limit
+const REVIEW_PAY = 0.25; // a review question (already answered right before) pays a quarter
 function noteDay() { const d = localDate(); G.days = G.days || []; if (!G.days.includes(d)) { G.days.push(d); if (G.days.length > 400) G.days.shift(); save(); } }
 // Short hops open two at a time: each one finished opens the next. The long missions start after LONG_NEEDS_HOPS hops
 // and then go one at a time.
@@ -517,10 +518,27 @@ function todayWeather() {
   if (x && x.mode === 'set') return { name: 'Set by your teacher', from: +x.from || 0, kmh: clamp(+x.kmh || 0, 0, 80), turb: +x.turb || 1, sky: SKIES[x.sky] ? x.sky : 'clear', note: x.note || '', auto: false };
   return autoWeather(localDate());
 }
+// Each hop and mission has its own weather and take-off time, set for it (not chosen by the student).
+// They change every day and differ between flights; the teacher's set weather still overrides the wind and sky.
+// The very first hop always leaves in the morning in daylight, so the first flight is a gentle one.
+const DEP_W = { dawn: 1.4, day: 4, dusk: 1.6, night: 1.1 };
+function missionWx(m) {
+  if (!m || m.id === 'free') return todayWeather();
+  const t = todayWeather(); if (!t.auto) return t;
+  return autoWeather(localDate() + ':' + m.id);
+}
+function missionDepart(m) {
+  if (m.id === 'h1') return DEPARTS.find(d => d.id === 'day');
+  const rnd = seeded('tod' + localDate() + m.id), tot = DEPARTS.reduce((a, d) => a + DEP_W[d.id], 0);
+  let x = rnd() * tot, d = DEPARTS[1]; for (const k of DEPARTS) if ((x -= DEP_W[k.id]) < 0) { d = k; break; }
+  return Object.assign({}, d, { h: d.h + Math.round((rnd() - 0.5) * 8) * 5 / 60 }); // a few minutes either side, like a real timetable
+}
+// set the simulator's wind to a weather report
+const wxIco = m => { const w = missionWx(m), d = missionDepart(m); return w.sky === 'storm' ? 'storm' : w.sky === 'rain' ? 'rain' : d.id === 'night' ? 'moon' : d.id === 'dawn' ? 'dawn' : d.id === 'dusk' ? 'dusk' : 'sun'; };
+function setWind(w) { Object.assign(P.WIND, { on: true, from: w.from, base: w.kmh / 3.6, perKm: w.kmh < 1 ? 0.5 : 1.8 * clamp(w.kmh / 22, 0.4, 1.6), turb: w.turb }); }
 function applyWeather() {
   if (screen === 'fly') return; // the weather holds still until you land
-  const w = todayWeather();
-  Object.assign(P.WIND, { on: true, from: w.from, base: w.kmh / 3.6, perKm: w.kmh < 1 ? 0.5 : 1.8 * clamp(w.kmh / 22, 0.4, 1.6), turb: w.turb });
+  const w = todayWeather(); setWind(w);
   const sig = JSON.stringify(w);
   if (sig !== wxSig) { const first = !wxSig; wxSig = sig; if (!first) { est = null; estKey = ''; } if (W3.built) windProps(); }
 }
@@ -630,7 +648,8 @@ function scheduleEstimate() {
     const s = P.stats(G.build); const r = P.rangeEstimate(s);
     const cr = P.cruise(s, r.h, s.empty + s.fuelKg / 2);
     est = { km: r.km, h: r.h, cruise: cr ? cr.v : 0, aoa: cr ? P.aoaFor(s, cr.CL) : undefined, plans: {}, rec: s.problems.length ? null : recOf(G.build) };
-    for (const m of ALLM) est.plans[m.id] = P.missionPlan(s, m.legInfo, DAY_H * 0.92);
+    for (const m of ALLM) { setWind(missionWx(m)); est.plans[m.id] = P.missionPlan(s, m.legInfo, DAY_H * 0.92); }
+    setWind(todayWeather());
     estKey = k;
     if (screen === 'hangar') renderHangar(); if (screen === 'missions') renderMissions();
   }, 120);
@@ -759,20 +778,33 @@ function sizeTo(el) {
 
 // ---------- Ground school ----------
 let curQ = null, qOrder = null, answered = false, qShownAt = 0, demoQs = 0;
+// Question order:
+// - new questions first, easier ones first (a little shuffled);
+// - a question answered wrong comes back once 3 other questions have been answered since (sooner if no new ones are left);
+// - a question answered right goes to the back of the line: it only comes up again once every question has been
+//   answered right, as a review round (oldest first). A wrong answer in review sends it back into the cycle.
+// Once every question has been answered right (G.allClear), Ground school has no round limit any more.
+const WRONG_GAP = 3;
+const allRight = () => QS.every(q => G.qs[q.id] && G.qs[q.id].ok);
+let lastQ = null;
 function pickQ() {
-  const open = QS.filter(q => !(G.qs[q.id] && G.qs[q.id].ok));
-  if (!open.length) return null;
-  const unseen = open.filter(q => !G.qs[q.id]);
-  if (unseen.length) { // easier first, a little shuffled
-    unseen.sort((a, b) => a.tier - b.tier + (Math.random() - 0.5) * 1.6);
-    return unseen[0];
+  const r = id => G.qs[id], notOk = QS.filter(q => !(r(q.id) && r(q.id).ok)), skip = lastQ;
+  if (notOk.length) {
+    const unseen = notOk.filter(q => !r(q.id)), wrong = notOk.filter(q => r(q.id)).sort((a, b) => r(a.id).seq - r(b.id).seq);
+    const due = wrong.filter(q => (G.seq || 0) - r(q.id).seq >= WRONG_GAP);
+    if (due.length) return due[0];
+    if (unseen.length) { unseen.sort((a, b) => a.tier - b.tier + (Math.random() - 0.5) * 1.6); return unseen[0]; }
+    // only missed ones left, none due yet: in review mode fill the gap with review questions, otherwise take the oldest miss
+    if (!G.allClear) return wrong.find(q => q.id !== skip) || wrong[0];
   }
-  open.sort((a, b) => G.qs[a.id].seq - G.qs[b.id].seq);
-  return open[0];
+  // review: everything has been answered right, so start again from the one answered longest ago
+  const all = QS.filter(q => r(q.id) && r(q.id).ok).sort((a, b) => r(a.id).seq - r(b.id).seq);
+  if (!all.length) return notOk[0] || null;
+  return all.find(q => q.id !== skip) || all[0];
 }
 function renderSchool() {
   renderTop(); noteDay();
-  if (!curQ || (G.qs[curQ.id] && G.qs[curQ.id].ok && !answered)) { curQ = pickQ(); answered = false; qOrder = null; }
+  if (!curQ) { curQ = pickQ(); answered = false; qOrder = null; }
   const box = $('qbox');
   if (schoolSnap && curQ && schoolSnap.id === curQ.id && answered) { box.innerHTML = schoolSnap.html; schoolSnap = null; const nq = $('nextQ'); if (nq) nq.focus(); }
   else if (DEMO && demoQs >= DEMO_Q_LIMIT) { box.innerHTML = `<div class="qcard"><h2>That's the end of the demo questions</h2><p>In the full game there are ${QS.length} questions, and your teacher sees what you learn. Ask your teacher for your class code to keep going.</p><button class="go" id="demoSign">Sign in</button></div>`; }
@@ -784,13 +816,13 @@ function renderSchool() {
       ${nf ? `<p>Next up: <b>${esc(nf.name)}</b> (${nf.legs.map(a => esc(AIR[a].name)).join(' → ')}, ${Math.round(nf.km)} km).</p>` : ''}
       <div class="row2"><button class="go" data-goto="missions">Go to Missions</button><button data-goto="hangar">Hangar</button></div></div>`;
   }
-  else if (!curQ) { box.innerHTML = `<div class="qcard"><h2>You answered every question. Ace!</h2><p>You have earned ${money(G.earned)}. Head to the Hangar and build something amazing.</p></div>`; }
+  else if (!curQ) { box.innerHTML = `<div class="qcard"><h2>No questions yet</h2></div>`; }
   else {
     if (!qOrder) qOrder = curQ.a.map((_, i) => i).sort(() => Math.random() - 0.5);
     const rec = G.qs[curQ.id];
-    const pay = Math.round(PAY[curQ.tier] * (rec ? 0.5 : 1) * mult());
+    const review = !!(rec && rec.ok), pay = Math.round(PAY[curQ.tier] * (review ? REVIEW_PAY : rec ? 0.5 : 1) * mult());
     qShownAt = Date.now();
-    box.innerHTML = `<div class="qcard"><div class="meta"><span>${esc(curQ.topic)}</span><span>${['', 'Recall', 'Understand', 'Calculate'][curQ.tier]}</span><span class="pay">Pays ${money(pay)}</span>${rec ? '<span>Second chance</span>' : ''}</div>
+    box.innerHTML = `<div class="qcard"><div class="meta"><span>${esc(curQ.topic)}</span><span>${['', 'Recall', 'Understand', 'Calculate'][curQ.tier]}</span><span class="pay">Pays ${money(pay)}</span>${review ? '<span>Review</span>' : rec ? '<span>Second chance</span>' : ''}</div>
       <h2>${esc(curQ.q)}</h2><div class="opts">${qOrder.map(i => `<button data-i="${i}">${esc(curQ.a[i])}</button>`).join('')}</div><div id="why"></div></div>`;
   }
   $('streak').innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < G.streak ? 'on' : ''}"></i>`).join('');
@@ -802,7 +834,7 @@ function renderSchool() {
 // "Questions this round" on the Ground school side panel
 function qRound() {
   const el = $('qRound'); if (!el) return;
-  if (!paced()) { el.hidden = true; return; }
+  if (!paced() || G.allClear) { el.hidden = true; return; }
   el.hidden = false; const left = qLeft(), all = Math.max(1, Math.min(qAllow(), left + 12));
   el.innerHTML = `<h3>This round</h3><div class="meter"><i style="width:${100 * left / all}%"></i></div><p class="dim">${left ? `<b style="color:var(--ink)">${left}</b> question${left === 1 ? '' : 's'} left. ` : 'No questions left. '}Finish a new flight for ${Q_PER_FLIGHT} more.</p>`;
 }
@@ -841,7 +873,7 @@ function openTunnelFor(q) {
 $('tnFrom').addEventListener('click', e => { if (e.target.closest('button')) { $('tnFrom').hidden = true; show('school'); } });
 $('qbox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !curQ) return;
-  if (b.id === 'nextQ') { curQ = null; answered = false; schoolSnap = null; renderSchool(); return; }
+  if (b.id === 'nextQ') { lastQ = curQ && curQ.id; curQ = null; answered = false; schoolSnap = null; renderSchool(); return; }
   if (b.id === 'seeTunnel') return openTunnelFor(curQ);
   if (b.id === 'demoSign') return showSignIn();
   if (b.dataset.goto) return show(b.dataset.goto);
@@ -849,12 +881,12 @@ $('qbox').addEventListener('click', e => {
   answered = true; if (DEMO) demoQs++;
   const i = +b.dataset.i, right = i === 0, ms = qShownAt ? Math.min(600000, Date.now() - qShownAt) : 0;
   const rec = G.qs[curQ.id] || { n: 0, ok: false, first: false };
-  const firstTime = rec.n === 0;
+  const firstTime = rec.n === 0, review = rec.ok;
   rec.n++; rec.seq = ++G.seq; rec.at = Date.now();
   let gain = 0;
-  if (right) { G.streak = Math.min(G.streak + 1, 99); gain = Math.round(PAY[curQ.tier] * (firstTime ? 1 : 0.5) * mult()); rec.ok = true; if (firstTime) rec.first = true; G.earned += gain; }
-  else { G.streak = 0; rec.wrong = (rec.wrong || 0) + 1; }
-  G.qs[curQ.id] = rec; save(); qRound(); if (guideOn) setTimeout(updateGuide, 1500);
+  if (right) { G.streak = Math.min(G.streak + 1, 99); gain = Math.round(PAY[curQ.tier] * (firstTime ? 1 : review ? REVIEW_PAY : 0.5) * mult()); rec.ok = true; if (firstTime) rec.first = true; G.earned += gain; }
+  else { G.streak = 0; rec.wrong = (rec.wrong || 0) + 1; rec.ok = false; }
+  G.qs[curQ.id] = rec; if (!G.allClear && right && allRight()) G.allClear = true; save(); qRound(); if (guideOn) setTimeout(updateGuide, 1500);
   NET.logAnswer({ id: curQ.id, topic: curQ.topic, tier: curQ.tier, correct: right, attempt: rec.n, earned: gain, chosen: curQ.a[i], ms });
   document.querySelectorAll('.opts button').forEach(x => { x.disabled = true; if (+x.dataset.i === 0) x.classList.add('right'); });
   if (!right) b.classList.add('wrong');
@@ -900,7 +932,8 @@ function openBrief(id) {
 function closeBrief() { $('brief').classList.remove('on'); briefId = null; }
 function renderBrief() {
   const m = missionOf(briefId); if (!m) return;
-  const wx = todayWeather(), a = AIR[m.legs[0]], b = AIR[m.legs[1]], brg = Math.atan2(b.x - a.x, b.y - a.y), along = P.windOn(1500, brg).along * 3.6;
+  const wx = missionWx(m), dp = missionDepart(m), a = AIR[m.legs[0]], b = AIR[m.legs[1]], brg = Math.atan2(b.x - a.x, b.y - a.y);
+  setWind(wx); const along = P.windOn(1500, brg).along * 3.6; setWind(todayWeather());
   const windTxt = Math.abs(along) < 5 ? 'mostly a crosswind' : along < 0 ? `a <b style="color:var(--bad)">headwind</b> of about ${Math.round(-along)} km/h at 1,500 m` : `a <b style="color:var(--ok)">tailwind</b> of about ${Math.round(along)} km/h at 1,500 m`;
   const r = est && estKey === keyOf(G.build) ? reachOf(m) : null; briefR = r;
   const sky = wx.sky === 'storm' ? '⛈ Thunderstorms along the route: watch the radar and fly around the red cells.' : wx.sky === 'rain' ? '🌧 Rain and low cloud up to 4,000 m: you will not see far.' : '';
@@ -908,11 +941,12 @@ function renderBrief() {
   $('brBox').innerHTML = `<div class="fevTop">Pre-flight briefing</div><h2>${esc(m.name)}</h2>
     <p class="brRoute">${m.legs.map(x => esc(AIR[x].name)).join(' → ')} · ${Math.round(m.km).toLocaleString()} km</p>
     <div class="brRows">
+      <div><b>Take off</b><span>${dp.icon} <b>${hhmm(dp.h)}</b>, ${esc(dp.name.toLowerCase())}. ${esc(dp.note)}</span></div>
       <div><b>Weather</b><span>${esc(wxText(wx))}. ${m.legs.length > 2 ? 'On the first leg' : 'On this route'} it's ${windTxt}.${sky ? '<br>' + sky : ''}${wx.note ? '<br>' + esc(wx.note) : ''}</span></div>
       <div><b>Your plane</b><span>${r ? (r.ok ? '<b style="color:var(--ok)">Should make it</b> (' + esc(r.text) + ')' : '<b style="color:var(--bad)">Probably can\'t make it</b>: ' + esc(r.text) + '. Change it in the Hangar, or try anyway.') : 'Checking…'}</span></div>
       <div><b>Pay</b><span>${pay}</span></div>
     </div>
-    ${todRow()}${flyModeRow()}${mapRowHtml()}
+    ${flyModeRow()}${mapRowHtml()}
     <div class="row2"><button class="go" id="brGo">Take off</button><button id="brNo">Back</button></div>`;
 }
 $('brief').addEventListener('click', e => {
@@ -974,7 +1008,6 @@ function renderMissions() {
   });
   ctx.font = '700 26px B612, sans-serif'; ctx.textBaseline = 'middle';
   Object.values(AIR).forEach(a => { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = '#0b2533'; ctx.textAlign = a.la || 'left'; ctx.fillText(a.name, x + (a.lx || 12), y + (a.ly || -14)); ctx.textAlign = 'left'; });
-  const wx = todayWeather(), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>Today's weather.</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">The arrow shows where the wind blows to.</small></span></div>`;
   loadHopBests();
   const s = P.stats(G.build), rOf = mm => est && estKey === keyOf(G.build) ? reachOf(mm) : null;
   // The departures board: every hop and mission on one split-flap board, like an old airport
@@ -987,9 +1020,9 @@ function renderMissions() {
   const flaps = (key, txt, n) => { txt = String(txt).toUpperCase().padEnd(n).slice(0, n); return `<span class="fl" data-k="${key}" data-t="${esc(txt)}">${[...txt].map(ch => `<i>${ch === ' ' ? '&nbsp;' : esc(ch)}</i>`).join('')}</span>`; };
   const shortTo = a => ({ 'Charlottetown': 'CHARLOTTETWN', 'Québec City': 'QUEBEC CITY' })[a.name] || a.name.replace('é', 'E');
   const line = mm => { const [st, sc] = stat(mm), to = AIR[mm.legs[mm.legs.length - 1]];
-    return `<button class="drow ${sc}${mm.id === selMission ? ' sel' : ''}" data-m="${mm.id}" aria-label="${esc(codes[mm.id] + ', ' + mm.name + ', ' + AIR[mm.legs[0]].name + ' to ' + to.name + ', ' + Math.round(mm.km) + ' km, ' + st.toLowerCase())}">${flaps(mm.id + 'c', codes[mm.id], 5)}${flaps(mm.id + 'f', mm.legs[0], 3)}${flaps(mm.id + 't', shortTo(to), 12)}${flaps(mm.id + 'k', String(Math.round(mm.km)).padStart(4), 4)}${flaps(mm.id + 's', st, 8)}</button>`; };
+    return `<button class="drow ${sc}${mm.id === selMission ? ' sel' : ''}" data-m="${mm.id}" aria-label="${esc(codes[mm.id] + ', ' + mm.name + ', ' + AIR[mm.legs[0]].name + ' to ' + to.name + ', ' + Math.round(mm.km) + ' km, departs ' + hhmm(missionDepart(mm).h) + ', ' + missionWx(mm).name + ', ' + st.toLowerCase())}">${flaps(mm.id + 'c', codes[mm.id], 5)}${flaps(mm.id + 'f', mm.legs[0], 3)}${flaps(mm.id + 't', shortTo(to), 12)}${flaps(mm.id + 'd', hhmm(missionDepart(mm).h), 5)}<span class="dwx" title="${esc(missionWx(mm).name)}">${ico(wxIco(mm))}</span>${flaps(mm.id + 's', st, 8)}</button>`; };
   const board = `<div class="dep" role="group" aria-label="Departures board"><div class="depHead"><span class="depT">${ico('plane')} Departures</span><span class="depClock">${hhmm(new Date().getHours() + new Date().getMinutes() / 60)}</span></div>
-    <div class="dcols" aria-hidden="true"><span>Flight</span><span>From</span><span>To</span><span>Km</span><span>Status</span></div>
+    <div class="dcols" aria-hidden="true"><span>Flight</span><span>From</span><span>To</span><span>Time</span><span>Wx</span><span>Status</span></div>
     <div class="dsec">Short hops · 20 to 60 min · race the class ghosts</div>${HOPS.map(line).join('')}
     <div class="dsec">Road to Toronto · one at a time</div>${MISSIONS.map(line).join('')}</div>`;
   // the selected flight, in plain words
@@ -1002,6 +1035,7 @@ function renderMissions() {
     <p class="droute">${sm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(sm.km).toLocaleString()} km</p><p>${esc(sm.blurb)}</p>
     ${open ? `<p class="st ${done ? 'ok' : ''}">${done ? (sm.hop ? 'Done' : 'Completed') : 'First finish pays ' + money(sm.hop ? HOP_BONUS : MISSION_BONUS)}${r ? ' · ' + (r.ok ? (sm.hop ? '' : 'Your plane should make it: ') + esc(r.text) : 'Your plane: ' + esc(r.text)) : ''}${times ? ' · ' + times : ''}</p>
     <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
+  const wx = missionWx(sm), dp = missionDepart(sm), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>${codes[sm.id]} today: take off ${hhmm(dp.h)} (${esc(dp.name.toLowerCase())}).</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">Every flight has its own weather and time, and they change each day. The arrow shows where the wind blows to.</small></span></div>`;
   $('msel').innerHTML = detail + wxRow;
   $('mlist').innerHTML = board + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
   flapBoard();
@@ -1514,7 +1548,7 @@ function startFlight(mid) {
     showWarn('blu', 'Free fly: nothing costs money here. Fly through the 12 rings for a course time, or meet classmates in the air.', 7);
     return;
   }
-  $('pmRestart').textContent = 'Restart this mission'; setRadarRanges(false);
+  $('pmRestart').textContent = 'Restart this flight'; setRadarRanges(false);
   if (W3.rings) { W3.rings.forEach(r => W3.scene.remove(r)); W3.rings = []; } if (W3.ringLabel) W3.ringLabel.visible = false;
   const m = missionOf(mid), s = P.stats(G.build);
   if (!m || s.problems.length || s.cost > budget()) return;
@@ -1525,7 +1559,7 @@ function startFlight(mid) {
   const ces = satOn(), gnd = ces ? a.elev : 0;
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
     st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
-  setupWx(m, false, undefined, testWx || undefined); recStart();
+  setWind(missionWx(m)); setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
   W3.beacons.forEach(bc => W3.scene.remove(bc)); W3.beacons = [];
@@ -1573,7 +1607,7 @@ function endFlight(res, note) {
   // landing bonus: only for landing it yourself, and only the part above this flight's best landing so far
   const grade = success ? landGrade(F.touch) : null;
   F.landPay = 0;
-  if (grade) { G.landBest = G.landBest || {}; const prev = G.landBest[F.m.id] || 0; F.landPay = Math.max(0, LAND_PAY[grade] - prev); if (F.landPay) { G.landBest[F.m.id] = LAND_PAY[grade]; G.earned += F.landPay; } }
+  if (grade) { F.landPay = LAND_PAY[grade]; G.earned += F.landPay; } // paid on every landing you fly yourself
   if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
   showDebrief(res, note, bonus, rec);
@@ -1785,7 +1819,7 @@ function pauseMenu(open) {
   if (!F || !F.live) return;
   $('pauseMenu').classList.toggle('on', open); F.paused = open;
   for (const k in KEYS) KEYS[k] = false;
-  if (open) { $('pmTitle').textContent = F.m.name; $('pmTest').innerHTML = TP.pauseButtons(); keyGuide(); $('pmResume').focus(); }
+  if (open) { $('pmHead').textContent = F.m.name; $('pmTitle').textContent = (F.free ? 'Free fly' : F.m.legs.map(x => AIR[x].name).join(' → ')) + ' · ' + Math.round((F.st.dist || 0) / 1000) + ' km flown'; $('pmTest').innerHTML = TP.pauseButtons(); keyGuide(); $('pmResume').focus(); }
 }
 $('menuBtn').onclick = () => pauseMenu(true);
 $('pmResume').onclick = () => pauseMenu(false);
@@ -1879,7 +1913,7 @@ function keyGuide() {
   const p = pilot();
   document.querySelectorAll('.kPitch').forEach(e => e.innerHTML = p ? '<kbd>↓</kbd> pull: nose up · <kbd>↑</kbd> push: nose down' : '<kbd>↑</kbd>/<kbd>↓</kbd> climb / descend');
   document.querySelectorAll('.kRoll').forEach(e => e.innerHTML = p ? '<kbd>←</kbd>/<kbd>→</kbd> roll (hold to keep rolling)' : '<kbd>←</kbd>/<kbd>→</kbd> bank to turn');
-  const pm = $('pmMode'); if (pm) pm.innerHTML = `<b>Flying style</b><span class="swL${p ? '' : ' on'}">Simple</span><label class="sw" title="Pilot: ↓ pulls the nose up, ↑ pushes it down, full rolls and loops. Simple: ↑ climbs, gentle banks."><input type="checkbox" role="switch" id="pmModeSw" aria-label="Pilot controls"${p ? ' checked' : ''}><i></i></label><span class="swL${p ? ' on' : ''}">Pilot</span><small>${p ? '↓ pulls the nose up · ↑ pushes it down · ←/→ roll all the way round' : '↑ climbs · ↓ descends · ←/→ bank gently'}</small>`;
+  const pm = $('pmMode'); if (pm) pm.innerHTML = `<div class="pmRow"><span>Controls</span><span class="swWrap"><span class="swL${p ? '' : ' on'}">Simple</span><input type="checkbox" class="swi" role="switch" id="pmModeSw" aria-label="Pilot controls"${p ? ' checked' : ''}><span class="swL${p ? ' on' : ''}">Pilot</span></span></div><p class="pmHint">${p ? '↓ pulls the nose up, ↑ pushes it down, ←/→ roll all the way round.' : '↑ climbs, ↓ descends, ←/→ bank gently; the plane holds the climb you set.'}</p>`;
 }
 const flyModeButtons = () => `<button data-fmode="pilot" aria-pressed="${pilot()}" title="Like a real plane: pull back (↓) to raise the nose, push (↑) to lower it. Full rolls and loops.">Pilot</button><button data-fmode="simple" aria-pressed="${!pilot()}" title="Easier: ↑ climbs, ↓ descends, the plane holds the climb you set and banks gently.">Simple</button>`;
 const flyModeRow = () => `<div class="maprow modeRow"><span>Controls</span>${flyModeButtons()}<small>${pilot() ? 'Pilot: like a real yoke. ↓ pulls the nose up, ↑ pushes it down; let go and the plane holds its trim. ←/→ roll, all the way over if you keep holding.' : 'Simple: ↑ climbs, ↓ descends and the plane holds the climb angle you set. ←/→ bank up to about 35° and it levels itself.'}</small></div>`;
@@ -1908,19 +1942,26 @@ function stepFlight(rdt) {
       c.aoa = F.rot + s.inc; // the wing meets the air at its incidence plus however far you raise the nose
     } else if (pilot()) { // pilot: a spring-loaded yoke. Holding a key moves it further; let go and it springs back to trim.
       const want = KEYS.ArrowDown ? 1 : KEYS.ArrowUp ? -1 : 0;
-      F.elev = (F.elev || 0) + clamp(want - (F.elev || 0), -(want ? 1.1 : 2.5) * rdt, (want ? 1.1 : 2.5) * rdt);
+      F.elev = (F.elev || 0) + clamp(want - (F.elev || 0), -(want ? 1.8 : 3) * rdt, (want ? 1.8 : 3) * rdt);
     } else { // simple: in the air ↑/↓ set the climb angle and the plane holds it
-      if (KEYS.ArrowUp) F.gamCmd = clamp(F.gamCmd + 6 * D2R * rdt, -25 * D2R, 25 * D2R);
-      if (KEYS.ArrowDown) F.gamCmd = clamp(F.gamCmd - 6 * D2R * rdt, -25 * D2R, 25 * D2R);
+      if (KEYS.ArrowUp) F.gamCmd = clamp(F.gamCmd + 11 * D2R * rdt, -30 * D2R, 30 * D2R);
+      if (KEYS.ArrowDown) F.gamCmd = clamp(F.gamCmd - 11 * D2R * rdt, -30 * D2R, 30 * D2R);
     }
-    const bt = KEYS.ArrowLeft ? -0.6 : KEYS.ArrowRight ? 0.6 : 0;
-    if (st.onGround) { c.bank = 0; if (KEYS.ArrowLeft) st.psi -= 0.25 * rdt; if (KEYS.ArrowRight) st.psi += 0.25 * rdt; }
+    // Handling is tuned a little toward arcade: every design rolls briskly (short wings still a bit faster),
+    // and the roll rate eases in and out over a fraction of a second, so it feels quick but never jerky.
+    const rollMax = 1.15 + 0.55 * s.rollAg, bt = KEYS.ArrowLeft ? -0.85 : KEYS.ArrowRight ? 0.85 : 0;
+    const easeRoll = want => { F.rollV = (F.rollV || 0) + clamp(want - (F.rollV || 0), -10 * rdt, 10 * rdt); return F.rollV; };
+    if (st.onGround) { c.bank = 0; F.rollV = 0; if (KEYS.ArrowLeft) st.psi -= 0.25 * rdt; if (KEYS.ArrowRight) st.psi += 0.25 * rdt; }
     else if (pilot()) { // pilot: holding ←/→ keeps rolling, all the way round. Short wings roll faster. Let go: it stays, but a shallow bank slowly levels.
       const dir = KEYS.ArrowRight ? 1 : KEYS.ArrowLeft ? -1 : 0;
-      if (dir) c.bank = wrapA(c.bank + dir * 1.3 * s.rollAg * rdt);
-      else if (Math.abs(c.bank) < 0.5) c.bank -= clamp(c.bank, -0.1 * s.rollAg * rdt, 0.1 * s.rollAg * rdt);
+      const rv = easeRoll(dir * rollMax * 1.1);
+      if (dir || Math.abs(rv) > 0.02) c.bank = wrapA(c.bank + rv * rdt);
+      else if (Math.abs(c.bank) < 0.5) c.bank -= clamp(c.bank, -0.15 * rdt, 0.15 * rdt);
     }
-    else { const rr = (bt ? 0.75 : 0.3) * s.rollAg; c.bank += clamp(bt - c.bank, -rr * rdt, rr * rdt); } // short wings roll faster; hands off, it only slowly levels itself
+    else { // simple: bank toward 49° while held; let go and it rolls level again on its own
+      const want = clamp((bt - c.bank) * 4, -rollMax * (bt ? 1 : 0.6), rollMax * (bt ? 1 : 0.6));
+      c.bank += easeRoll(want) * rdt;
+    }
   }
   // Turbulence: random up/down gusts and rolling bumps (real time, so time-warp flying stays calm).
   // Gusts are stronger near the ground; how much they push the plane depends on its design (wing loading, span).
@@ -2161,7 +2202,7 @@ $('fly').addEventListener('dblclick', e => { if (e.target.tagName === 'CANVAS') 
 const HUD = Object.assign({ info: true, radar: true, details: false, forces: false, ctrl: true, keys: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem('ept-hud') || '{}'); } catch (e) { return {}; } })());
 function applyHud() {
   for (const k of ['info', 'radar', 'details', 'forces', 'ctrl']) $('fly').classList.toggle('hide-' + k, !HUD[k]);
-  document.querySelectorAll('[data-hud]').forEach(el => { if (el.type === 'checkbox') el.checked = !!HUD[el.dataset.hud]; else el.value = HUD[el.dataset.hud]; });
+  document.querySelectorAll('[data-hud]').forEach(el => { if (el.type === 'checkbox') el.checked = !!HUD[el.dataset.hud]; else if (el.type === 'radio') el.checked = HUD[el.dataset.hud] === el.value; else el.value = HUD[el.dataset.hud]; });
   if (F && F.live) { $('keys').classList.toggle('off', HUD.keys === 'off'); $('keys').classList.toggle('fade', HUD.keys === 'auto' && !!F.airAt && performance.now() - F.airAt > 12000); }
 }
 document.querySelector('.pmShow').addEventListener('change', e => {
@@ -2263,7 +2304,7 @@ function skyRow() {
 // They sit along the route (some right on it, so you have to fly around), never on top of an airport,
 // drift with the wind, and grow and die over about 90 minutes like real thunderstorms.
 function setupWx(m, free, a, force) {
-  const sky = force || (free && freeSky !== 'today' ? freeSky : (todayWeather().sky || 'clear'));
+  const sky = force || (free ? (freeSky !== 'today' ? freeSky : (todayWeather().sky || 'clear')) : (missionWx(m).sky || 'clear'));
   const rnd = seeded('cells' + localDate() + (free ? 'free' + a.id : m.id)), cells = [];
   if (sky === 'storm') {
     if (free) for (let i = 0; i < 6; i++) { const b = rnd() * 6.283, d = 16000 + rnd() * 45000; cells.push({ x0: a.x + Math.sin(b) * d, y0: a.y + Math.cos(b) * d }); }
@@ -2281,7 +2322,7 @@ function setupWx(m, free, a, force) {
     }
   }
   F.wx = { sky, cells, rain: 0, in: 0, near: null, warned: new Set(), coreT: 0, hail: 0, lastIn: -1e9, sunUp: null, thunderNote: 0 };
-  F.clock0 = departOf().h;
+  F.clock0 = free ? departOf().h : missionDepart(m).h;
   buildStorms(); buildNightLights();
 }
 function wxRainAt(x, y, h) {

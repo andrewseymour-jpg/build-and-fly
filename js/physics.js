@@ -171,10 +171,10 @@
         if (st.gam > Math.PI / 2) { st.gam = Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
         else if (st.gam < -Math.PI / 2) { st.gam = -Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
         st.psi = wrapPi(st.psi);
-        st.psi += (L * Math.sin(c.bank)) / (m * st.v * cg) * dt;
+        st.psi += TURN_ASSIST * (L * Math.sin(c.bank)) / (m * st.v * cg) * dt;
       } else {
         st.gam = Math.max(-1.3, Math.min(1.3, st.gam + dg * dt));
-        st.psi += (L * Math.sin(c.bank)) / (m * st.v) * dt;
+        st.psi += TURN_ASSIST * (L * Math.sin(c.bank)) / (m * st.v) * dt;
       }
       st.h += st.v * Math.sin(st.gam) * dt;
     }
@@ -189,6 +189,8 @@
 
   // Wind: gets stronger with height, like the real jet stream. 'from' is the compass direction it blows FROM
   // (270 = a westerly, which blows toward the east). turb scales the bumps. The day's weather sets these.
+  // A little arcade help: planes turn 35% tighter than the lift alone would give, so turns feel crisp in a game.
+  const TURN_ASSIST = 1.35;
   const WIND = { on: true, base: 6, perKm: 1.8, max: 30, from: 270, turb: 1 };
   function wind(h) { return WIND.on ? Math.min(WIND.max, WIND.base + WIND.perKm * Math.max(0, h) / 1000) : 0; }
   // wind as east and north components (m/s), the way it pushes the plane over the ground
@@ -278,15 +280,15 @@
     c.trim += (level - c.trim) * Math.min(1, dt / 8);
     const trim = c.trim;
     const cmd = elev >= 0 ? trim + elev * (A_STALL + 4 - trim) : trim + elev * (trim + 8);
-    const rate = Math.max(5, Math.min(16, 9 * Math.sqrt(s.pitchStab))) * dt;
+    const rate = Math.max(9, Math.min(20, 12 * Math.sqrt(s.pitchStab))) * dt;
     c.aoa += Math.max(-rate, Math.min(rate, cmd - c.aoa));
   }
   function pitchHold(s, st, c, gamCmd, dt) {
     const m = s.empty + st.fuel, q = Math.max(0.5 * rho(st.h) * st.v * st.v, 1), W = m * g;
-    const tau = Math.max(0.8, Math.min(4, 1.6 / s.pitchStab));
+    const tau = Math.max(0.6, Math.min(2.2, 1.1 / s.pitchStab));
     const L = (m * st.v * (gamCmd - st.gam) / tau + W * Math.cos(st.gam)) / Math.max(0.35, Math.cos(c.bank));
     const cmd = Math.max(-6, Math.min(A_STALL + 3, aoaFor(s, L / (q * s.S))));
-    const rate = 6 * dt;
+    const rate = 10 * dt;
     c.aoa += Math.max(-rate, Math.min(rate, cmd - c.aoa));
   }
   function autopilot(s, st, c, hT, brg, dt) {
