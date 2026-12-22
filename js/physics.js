@@ -16,6 +16,8 @@
     { id: 'trainer', name: 'Trainer', blurb: 'Two seats, roomy. Fits piston engines.', mass: 240, f: 0.28, maxTank: 150, cls: 2, ceil: 3800, cost: 875, len: 7.5, wid: 1.3, color: 0xe8ecef },
     { id: 'ranger', name: 'Long-ranger', blurb: 'Slim body with wet tanks. Fits up to turboprops and small jets.', mass: 360, f: 0.30, maxTank: 1200, cls: 3, ceil: 7600, cost: 2750, len: 9, wid: 1.4, color: 0x3aa0e8 },
     { id: 'fighter', name: 'Fighter', blurb: 'Heavy, strong and sleek. Fits any engine and a huge tank.', mass: 850, f: 0.36, maxTank: 5000, cls: 4, ceil: 15000, cost: 4375, len: 13, wid: 1.8, color: 0x8a96a3 },
+    // an airliner: a long pressurized tube with wet wings. Unlocks after 3 missions; flies with 2 or 4 engines on the wings
+    { id: 'liner', name: 'Airliner', blurb: 'A 150-seat pressurized cabin. Fits every engine, two or four of them on the wings, and a giant tank.', mass: 30000, f: 1.6, maxTank: 20000, cls: 5, ceil: 15000, cost: 6000, len: 34, wid: 3.9, color: 0xeef1f4 },
   ];
   const ENGINES = [
     { id: 'putt', name: 'Putt-Putt 45', kind: 'prop', blurb: '45 kW piston and propeller. Sips fuel.', P: 45000, mass: 55, sfc: 0.30, cls: 1, cost: 250, lapse: 1.0 },
@@ -23,10 +25,11 @@
     { id: 'turboprop', name: 'Turboprop 450', kind: 'prop', blurb: 'Gas turbine spinning a propeller. Strong and happy up high.', P: 450000, mass: 170, sfc: 0.36, cls: 3, cost: 3250, lapse: 0.7 },
     { id: 'fan', name: 'Turbofan 7k', kind: 'jet', blurb: '7 kN small business-jet fan. Efficient at altitude.', T: 7000, mass: 190, sfc: 0.065, cls: 3, cost: 3750, lapse: 0.75 },
     { id: 'turbojet', name: 'Turbojet 35k', kind: 'jet', blurb: '35 kN fighter engine. Huge push, huge thirst.', T: 35000, mass: 950, sfc: 0.10, cls: 4, cost: 4750, lapse: 0.75 },
+    { id: 'bigfan', name: 'Turbofan 120k', kind: 'jet', blurb: '120 kN airliner fan with a huge bypass fan. Thrifty, but heavy and only fits the Airliner.', T: 120000, mass: 2400, sfc: 0.055, cls: 5, cost: 3000, lapse: 0.8 },
   ];
-  const TANKS = [30, 60, 100, 150, 250, 400, 700, 1200, 2000, 3500, 5000].map(L => ({ id: 't' + L, name: L + ' L tank', L, mass: 4 + 0.08 * L, cost: Math.round((25 + L) / 5) * 5 }));
+  const TANKS = [30, 60, 100, 150, 250, 400, 700, 1200, 2000, 3500, 5000, 8000, 12000, 20000].map(L => ({ id: 't' + L, name: L + ' L tank', L, mass: 4 + 0.08 * L, cost: Math.round((25 + L) / 5) * 5 }));
   const AUTOPILOT = { mass: 6, cost: 310 };
-  const WING = { spanMin: 6, spanMax: 28, chordMin: 0.8, chordMax: 3.0, incMin: -2, incMax: 8, noseMin: 0, noseMax: 1, tailMin: 0.6, tailMax: 1.6, sweepMin: 0, sweepMax: 45 };
+  const WING = { spanMin: 6, spanMax: 40, chordMin: 0.8, chordMax: 5.0, incMin: -2, incMax: 8, noseMin: 0, noseMax: 1, tailMin: 0.6, tailMax: 1.6, sweepMin: 0, sweepMax: 45 };
 
   function wingStats(b, c) {
     const S = b * c, AR = b / c;
@@ -35,9 +38,15 @@
     return { S, AR, mass: 6 * S + 0.25 * b * b + 0.012 * spar, cost: Math.round((12.5 * S + 5 * b * b + 0.03 * spar) / 5) * 5, f: 0.012 * S };
   }
 
-  // Build = { span, chord, fus, eng, tank, ap }
+  // How many engines a build has: 1, 2 or 4. Only turbines pair up (pistons and their big propellers stay single).
+  const TURBINE = id => id === 'turboprop' || id === 'fan' || id === 'turbojet' || id === 'bigfan';
+  function engCount(build) { const n = +build.n || 1; return TURBINE(build.eng) && (n === 2 || n === 4) ? n : 1; }
+
+  // Build = { span, chord, fus, eng, n, tank, ap }
   function stats(build) {
-    const F = FUSELAGES.find(x => x.id === build.fus), E = ENGINES.find(x => x.id === build.eng), T = TANKS.find(x => x.id === build.tank);
+    const F = FUSELAGES.find(x => x.id === build.fus), E1 = ENGINES.find(x => x.id === build.eng), T = TANKS.find(x => x.id === build.tank);
+    // engine count: turbines (turboprop and jets) can be paired, 2 or 4 on the wings; pistons stay single
+    const n = engCount(build), E = n === 1 ? E1 : Object.assign({}, E1, { n, name: n + '× ' + E1.name, P: E1.P && E1.P * n, T: E1.T && E1.T * n, mass: E1.mass * n, cost: E1.cost * n, one: E1 });
     const w = Object.assign({}, wingStats(build.span, build.chord));
     // Shape sliders. nose: 0 blunt … 1 long and pointed. tail: tailplane size × normal. sweep: wing sweep-back in degrees.
     const nose = build.nose === undefined ? 0.5 : +build.nose, tailK = build.tail === undefined ? 1 : +build.tail, sweep = build.sweep === undefined ? 0 : +build.sweep;
@@ -51,7 +60,7 @@
     const cost = F.cost + E.cost + T.cost + w.cost + (build.ap ? AUTOPILOT.cost : 0) + tailCost + noseCost;
     const e = (0.85 - 0.0045 * Math.max(0, w.AR - 6)) * (0.6 + 0.4 * cs); // skinny or swept wings spread lift less evenly
     const clK = 0.45 + 0.55 * cs;                                      // sweep: the wing "feels" less of the airflow, so less lift
-    const f = F.f * (1.15 - 0.3 * nose) + w.f + 0.012 * (St - 0.18 * w.S) + (E.kind === 'jet' ? 0.04 : 0.06);
+    const f = F.f * (1.15 - 0.3 * nose) + w.f + 0.012 * (St - 0.18 * w.S) + (E.kind === 'jet' ? 0.04 : 0.06) * n * (E1.cls >= 5 ? 4 : 1); // each pod adds drag (big fans more)
     const s = { F, E, T, w, S: w.S, AR: w.AR, e, empty, fuelKg, mtow: empty + fuelKg, cost, f, CLmax: 1.5 * clK, clK, nose, tailK, sweep, St };
     s.Mc = Math.min(0.95, (0.74 + 0.06 * nose) / Math.sqrt(cs));      // a pointed nose and swept wings delay shock waves
     s.CD0 = s.f / s.S;
@@ -63,7 +72,7 @@
     // incidence (more angle between wing and tail) helps too. Roll: short wings roll fast and twitch in gusts.
     s.pitchStab = Math.max(0.25, Math.min(2.4, F.len / (3.6 * build.chord) * (1 + 0.05 * s.inc) * Math.pow(tailK, 0.9)));
     s.rollAg = Math.max(0.35, Math.min(1.8, 11 / build.span * (1 - 0.3 * Math.sin(sweep * Math.PI / 180)))); // sweep adds a self-levelling (dihedral) effect
-    s.gearCD = [0, 0.02, 0.03, 0.045, 0.07][F.cls] / s.S; // wheels hanging in the wind
+    s.gearCD = [0, 0.02, 0.03, 0.045, 0.07, 0.9][F.cls] / s.S; // wheels hanging in the wind
     // Tail volume: tail area × tail arm ÷ (wing area × chord). Too small and the tail must push hard to balance the wing,
     // which costs trim drag (counted here as extra induced drag) and makes the nose twitchy.
     s.Vh = 0.081 * tailK * F.len / build.chord;
@@ -358,5 +367,5 @@
       roll: Math.round(s.roll), cost: s.cost,
     };
   }
-  globalThis.Phys = { aoaFor, cdWave, pitchHold, elevator, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
+  globalThis.Phys = { engCount, TURBINE, aoaFor, cdWave, pitchHold, elevator, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
 })();

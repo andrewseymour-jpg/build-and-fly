@@ -42,11 +42,11 @@ globalThis.makeTunnel = function (deps) {
       at: g => ({ p: [-g.b * 0.18, g.wingY + 0.5, g.leZ], d: [0, 1, 0] }),
       text: 'How steeply the wing is bolted onto the body. More wing angle lets the body fly level while the wing still lifts, so the body meets the air head-on with less drag. Too much and the body has to fly nose-down.',
       view: { t: 'wing', r: 10, az: -1.5, el: 0.08 } },
-    { id: 'span', name: 'Wingspan', icon: '↔', key: 'b.span', min: W8.spanMin, max: W8.spanMax, step: 0.5, per: 2, fmt: v => v.toFixed(1) + ' m',
+    { id: 'span', name: 'Wingspan', icon: '↔', key: 'b.span', min: W8.spanMin, max: Math.min(28, W8.spanMax), step: 0.5, per: 2, fmt: v => v.toFixed(1) + ' m',
       at: g => ({ p: [g.b / 2 + 0.4, g.wingY, g.tipZ], d: [1, 0, 0] }),
       text: 'High-pressure air under the wing curls around the tips to the low-pressure top: those are the wingtip vortices, and they cost induced drag. Long, slender wings spread the lift over more air, so the vortices are weaker and the plane flies further on its fuel. Long wings are heavier and pricier.',
       view: { t: [0, 0, 0], r: 22, az: 2.6, el: 0.42 } },
-    { id: 'chord', name: 'Chord (wing depth)', icon: '▭', key: 'b.chord', min: W8.chordMin, max: W8.chordMax, step: 0.05, per: 0.8, fmt: v => v.toFixed(2) + ' m',
+    { id: 'chord', name: 'Chord (wing depth)', icon: '▭', key: 'b.chord', min: W8.chordMin, max: Math.min(3, W8.chordMax), step: 0.05, per: 0.8, fmt: v => v.toFixed(2) + ' m',
       at: g => ({ p: [-g.b * 0.36, g.wingY + 0.15, g.wingZ + g.rootC / 2 + (g.tipC / 2 + g.sw - g.rootC / 2) * 0.72 + 0.5], d: [0, 0, 1] }), // on the left wing, where the camera looks
       text: 'The chord is the distance from the front to the back of the wing. A deeper wing has more area, so more lift at low speed (gentle take-offs and landings), but it is stubbier: weaker vortex control means more induced drag for the same area.',
       view: { t: 'wing', r: 12, az: -0.9, el: 1.0 } },

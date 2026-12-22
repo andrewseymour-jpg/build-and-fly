@@ -112,28 +112,37 @@
     const main = mat(paint.main), accent = mat(paint.accent), dark = mat(0x22262c), glass = mat(0x1e3a6e, { shininess: 90, specular: 0x88aaff });
     const metal = mat(0x9aa3ad), glow = new T.MeshBasicMaterial({ color: 0xffa040 });
     const g = new T.Group();
-    const L = F.len, R = F.wid / 2, jet = E.kind === 'jet';
+    const L = F.len, R = F.wid / 2, jet = E.kind === 'jet', liner = F.id === 'liner';
+    const nEng = P.engCount ? P.engCount(build) : 1, onWings = nEng > 1; // 2 or 4 engines hang under the wings
     const segs = 6;
 
     // Fuselage: nose at z = -L/2, tail at +L/2
     const nose = build.nose === undefined ? 0.5 : +build.nose, tailK = +build.tail || 1, sweepDeg = +build.sweep || 0;
     const nz = -L / 2 - (jet ? L * 0.14 * (nose - 0.5) : 0); // jets: the cone itself gets longer or shorter
-    const prof = F.id === 'fighter'
+    const prof = liner // a long tube: rounded nose, straight cabin, tail cone sweeping up
+      ? [[0.05 + R * 0.35 * (1 - nose), nz], [R * 0.7, -L * 0.46], [R * 0.95, -L * 0.4], [R, -L * 0.3], [R, L * 0.22], [R * 0.7, L * 0.38], [R * 0.25, L / 2]]
+      : F.id === 'fighter'
       ? [[0.02 + R * 0.5 * (1 - nose) ** 2, nz], [R * 0.55, -L * 0.36], [R, -L * 0.12], [R, L * 0.25], [R * 0.85, L * 0.45], [R * 0.75, L / 2]]
       : [[jet ? 0.02 + R * 0.6 * (1 - nose) ** 2 : R * 0.55, nz], [R * 0.85, -L * 0.38], [R, -L * 0.2], [R * 0.9, L * 0.05], [R * 0.45, L * 0.38], [R * 0.2, L / 2]];
     g.add(lathe(prof, segs, main, main, dark));
     // Canopy
+    if (liner) { // cockpit windows and a row of cabin windows down each side
+      const ws = new T.Mesh(new T.BoxGeometry(R * 1.1, R * 0.22, R * 0.5), glass); ws.position.set(0, R * 0.45, -L * 0.42); ws.rotation.x = -0.5; g.add(ws);
+      for (const sx of [-1, 1]) { const row = new T.Mesh(new T.BoxGeometry(0.06, R * 0.16, L * 0.62), glass); row.position.set(sx * R * 0.985, R * 0.28, -L * 0.04); g.add(row); }
+      const stripe = new T.Mesh(new T.BoxGeometry(R * 2.02, R * 0.12, L * 0.68), accent); stripe.position.set(0, R * 0.02, -L * 0.04); g.add(stripe);
+    }
     const can = new T.Mesh(new T.SphereGeometry(1, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+    can.visible = !liner;
     can.scale.set(R * 0.75, R * 0.8, L * (F.id === 'pod' ? 0.2 : 0.16));
     can.position.set(0, R * 0.55, -L * (F.id === 'fighter' ? 0.22 : 0.2));
     g.add(can);
     // a pilot in a helmet
-    const pilot = new T.Mesh(new T.IcosahedronGeometry(Math.min(0.24, R * 0.4), 0), mat(0xf2f2f2)); pilot.position.set(0, R * 0.62, -L * (F.id === 'fighter' ? 0.2 : 0.19)); g.add(pilot);
+    const pilot = new T.Mesh(new T.IcosahedronGeometry(Math.min(0.24, R * 0.4), 0), mat(0xf2f2f2)); pilot.position.set(0, R * 0.62, -L * (F.id === 'fighter' ? 0.2 : 0.19)); if (!liner) g.add(pilot);
 
     // Wings
     const b = build.span, c = build.chord;
     const sweep = Math.tan(sweepDeg * Math.PI / 180) * b / 2; // tip moves back by this many metres
-    const wingZ = jet ? L * 0.05 : -L * 0.12;
+    const wingZ = liner ? -L * 0.02 : jet ? L * 0.05 : -L * 0.12;
     const wingY = F.id === 'pod' || F.id === 'ranger' ? R * 0.55 : -R * 0.35; // high wing vs low wing
     const wing = panel(b, c * 1.2, c * 0.75, sweep, Math.max(0.12, c * 0.12), main, accent);
     wing.position.set(0, wingY, wingZ);
@@ -147,7 +156,7 @@
     lamp(0xff3030, -b / 2 - 0.05, wingY, wingZ + sweep); lamp(0x30ff60, b / 2 + 0.05, wingY, wingZ + sweep);
 
     // Tail
-    const tspan = Math.max(2.2, Math.min(6, b * 0.32)) * Math.sqrt(tailK), tc = Math.max(0.6, c * 0.7) * Math.sqrt(tailK);
+    const tspan = Math.max(2.2, Math.min(liner ? 14 : 6, b * 0.32)) * Math.sqrt(tailK), tc = Math.max(0.6, c * 0.7) * Math.sqrt(tailK);
     const tail = panel(tspan, tc, tc * 0.6, jet ? tc * 0.5 : 0.1, 0.1, main, null);
     tail.position.set(0, R * 0.15, L * 0.43);
     g.add(tail);
@@ -167,7 +176,36 @@
 
     // Engines
     g.userData.spinners = []; g.userData.flames = []; g.userData.jets = [];
-    if (!jet) {
+    const propOf = (big, d) => { // propeller blades and a faint disc so the prop reads when spinning fast
+      const prop = new T.Group(), nb = big ? 4 : E.id === 'flat4' ? 3 : 2;
+      for (let i = 0; i < nb; i++) { const bl = new T.Mesh(new T.BoxGeometry(0.16 * d / 3 + 0.06, d / 2, 0.05), dark); bl.position.y = d / 4; const arm = new T.Group(); arm.add(bl); arm.rotation.z = i * Math.PI * 2 / nb; prop.add(arm); }
+      prop.add(new T.Mesh(new T.CircleGeometry(d / 2, 10), new T.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.12, side: T.DoubleSide })));
+      return prop;
+    };
+    if (onWings) {
+      // 2 or 4 pods under the wings: inboard at 32 % of the half-span, outboard at 62 %
+      const big = E.id === 'bigfan', tj = E.id === 'turbojet', tp = E.id === 'turboprop';
+      const pr = big ? 1.15 : tj ? 0.5 : tp ? 0.42 : 0.42, pl = big ? 4.6 : tj ? 3.4 : tp ? 2.4 : 2.2;
+      const spots = nEng === 2 ? [0.32] : [0.3, 0.62];
+      const rootC = c * 1.2, tipC = c * 0.75;
+      for (const fr of spots) for (const sx of [-1, 1]) {
+        const x = sx * fr * b / 2, cAt = rootC + (tipC - rootC) * fr, zLE = wingZ + sweep * fr - cAt / 2;
+        const ny = tp ? wingY + pr * 0.2 : wingY - Math.max(0.12, c * 0.06) - pr * 1.05, nzc = zLE + pl * 0.15; // props ride in line with the wing, fans hang below
+        const hot = new T.MeshBasicMaterial({ color: 0x2a1a12 });
+        const nac = lathe([[pr * 0.84, -pl / 2], [pr, -pl * 0.36], [pr * 0.96, pl * 0.27], [pr * 0.64, pl / 2]], 10, tp ? main : metal, dark, hot);
+        nac.position.set(x, ny, nzc); g.add(nac);
+        if (!tp) { const py = new T.Mesh(new T.BoxGeometry(Math.max(0.12, pr * 0.25), pr * 0.9, pl * 0.55), main); py.position.set(x, ny + pr * 0.9, nzc + pl * 0.05); g.add(py); }
+        if (tp) { const sp = new T.Mesh(new T.ConeGeometry(pr * 0.5, pr * 1.1, 6), metal); sp.rotation.x = -Math.PI / 2; sp.position.set(x, ny, nzc - pl / 2 - pr * 0.5); g.add(sp);
+          // the propeller fits the space: clear of the body and of the next engine out
+          const room = Math.min(fr * b / 2 - R - 0.15, nEng === 4 ? (0.32 * b / 2) * 0.95 : 9), d = Math.max(1.1, Math.min(3.2, room * 2));
+          const prop = propOf(true, d); prop.position.set(x, ny, nzc - pl / 2 - 0.25); g.add(prop); g.userData.spinners.push(prop); }
+        else { const hub = new T.Mesh(new T.ConeGeometry(pr * 0.35, pr * 0.7, 6), metal); hub.rotation.x = -Math.PI / 2; hub.position.set(x, ny, nzc - pl / 2 - 0.02); g.add(hub);
+          const ex = exhaust(pr * 0.62); ex.position.set(x, ny, nzc + pl / 2); g.add(ex); g.userData.jets.push({ ex, hot }); }
+      }
+      if (!jet || liner) { // the nose gets a plain cap when the props are on the wings
+        const cap = new T.Mesh(new T.SphereGeometry(R * 0.55, 8, 6), main); cap.scale.z = 0.6; cap.position.z = nz; if (!liner) g.add(cap);
+      }
+    } else if (!jet) {
       const big = E.id === 'turboprop';
       const sl = 0.2 + 0.8 * nose; // propeller planes: the spinner goes from a flat cap to a long pointed cone
       const spin = lathe([[0.02 + 0.25 * (1 - nose), -sl], [R * 0.4, -sl * 0.2], [R * 0.5, 0]], 6, big ? metal : accent);
@@ -185,16 +223,17 @@
       if (big) { // exhaust stubs
         for (const sx of [-1, 1]) { const ex = new T.Mesh(new T.CylinderGeometry(0.12, 0.15, 0.5, 5), metal); ex.rotation.z = Math.PI / 2; ex.position.set(sx * R * 0.95, 0, -L * 0.3); g.add(ex); }
       }
-    } else if (E.id === 'fan') {
+    } else if (E.id === 'fan' || E.id === 'bigfan') {
+      const k = E.id === 'bigfan' ? Math.max(1, R * 1.1) : 1;
       for (const sx of [-1, 1]) {
         // a closed pod: dark fan face in front, a nozzle that glows at the back, and a pylon into the body
         const hot = new T.MeshBasicMaterial({ color: 0x2a1a12 });
-        const nac = lathe([[0.42, -1.1], [0.5, -0.8], [0.48, 0.6], [0.32, 1.1]], 8, metal, dark, hot);
-        const nx = sx * (R + 0.55), ny = R * 0.35, nzc = L * 0.22;
+        const nac = lathe([[0.42 * k, -1.1 * k], [0.5 * k, -0.8 * k], [0.48 * k, 0.6 * k], [0.32 * k, 1.1 * k]], 8, metal, dark, hot);
+        const nx = sx * (R + 0.55 * k), ny = R * 0.35, nzc = L * 0.22;
         nac.position.set(nx, ny, nzc); g.add(nac);
-        const hub = new T.Mesh(new T.ConeGeometry(0.16, 0.3, 6), metal); hub.rotation.x = -Math.PI / 2; hub.position.set(nx, ny, nzc - 1.12); g.add(hub);
-        const ex = exhaust(0.3); ex.position.set(nx, ny, nzc + 1.1); g.add(ex); g.userData.jets.push({ ex, hot });
-        const py = new T.Mesh(new T.BoxGeometry(0.62, 0.15, 0.9), main); py.position.set(sx * (R + 0.2), ny, nzc); g.add(py);
+        const hub = new T.Mesh(new T.ConeGeometry(0.16 * k, 0.3 * k, 6), metal); hub.rotation.x = -Math.PI / 2; hub.position.set(nx, ny, nzc - 1.12 * k); g.add(hub);
+        const ex = exhaust(0.3 * k); ex.position.set(nx, ny, nzc + 1.1 * k); g.add(ex); g.userData.jets.push({ ex, hot });
+        const py = new T.Mesh(new T.BoxGeometry(0.62 * k, 0.15 * k, 0.9 * k), main); py.position.set(sx * (R + 0.2 * k), ny, nzc); g.add(py);
       }
     } else {
       const hot = new T.MeshBasicMaterial({ color: 0x2a1a12 });
@@ -204,14 +243,14 @@
     }
 
     // Fuel tanks you can see: wingtip tanks from 400 L, a belly tank from 2000 L
-    if (TK.L >= 400) {
+    if (TK.L >= 400 && !liner) { // (the airliner keeps its fuel in the wings)
       const tr = Math.min(0.55, 0.2 + TK.L / 6000), tl = Math.min(4.5, 1.4 + TK.L / 1200);
       for (const sx of [-1, 1]) {
         const tk = lathe([[0.02, -tl / 2], [tr, -tl * 0.25], [tr, tl * 0.25], [0.04, tl / 2]], 6, accent);
         tk.position.set(sx * b / 2, wingY, wingZ + sweep); g.add(tk);
       }
     }
-    if (TK.L >= 2000) {
+    if (TK.L >= 2000 && !liner) {
       const bt = lathe([[0.02, -2], [0.55, -1], [0.55, 1], [0.05, 2]], 6, metal);
       bt.position.set(0, -R - 0.55, 0); g.add(bt);
     }
@@ -221,7 +260,7 @@
     // Landing gear: each leg hangs from a hinge on the body or under the wing, so it can fold up (nose leg forward,
     // main legs inward). The strut runs from that hinge straight to the wheel's axle, so nothing floats.
     const gear = new T.Group(), tire = mat(0x1d2226), strut = metal, legs = [];
-    const gl = F.id === 'fighter' ? 0.9 : 0.55, wr = F.id === 'fighter' ? 0.4 : 0.3;
+    const gl = liner ? 1.7 : F.id === 'fighter' ? 0.9 : 0.55, wr = liner ? 0.75 : F.id === 'fighter' ? 0.4 : 0.3;
     const hubY = -R - gl - wr * 0.4; // the same wheel height as before, so planes still sit on the ground the same way
     const rAt = z => { for (let i = 1; i < prof.length; i++) { const [ra, za] = prof[i - 1], [rb, zb] = prof[i]; if (z <= zb) return ra + (rb - ra) * Math.max(0, (z - za) / Math.max(1e-6, zb - za)); } return prof[prof.length - 1][0]; };
     const wheel = (top, hub, r, fold) => {
@@ -240,7 +279,7 @@
       const top = lowWing ? [sx * wx, wingY, zm] : [sx * rAt(zm) * 0.5, -rAt(zm) * 0.75, zm];
       wheel(top, [sx * wx, hubY, zm], wr, sx);
     }
-    g.add(gear); g.userData.gear = gear; g.userData.legs = legs; g.userData.retracts = jet || E.id === 'turboprop';
+    g.add(gear); g.userData.gear = gear; g.userData.legs = legs; g.userData.retracts = jet || E.id === 'turboprop' || liner;
     g.traverse(o => { if (o.isMesh) { o.castShadow = !!opts.shadows; } });
     // how far the lowest wheel sits below the model's origin, so callers can put it on the ground
     g.updateMatrixWorld(true);

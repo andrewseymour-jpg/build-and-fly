@@ -111,6 +111,25 @@ Students don't have to do anything to get on the boards.
   - **Tail size** (60–160 %): a bigger tail steadies pitch but adds drag and weight.
   - **Wing sweep** (0–45°): raises the Mach number where shock-wave drag starts. It also costs lift (a higher stall speed), adds induced drag and weight, and makes roll a little slower. It pays off only on fast jets.
 
+## Big planes: the Airliner and twin or four engines
+
+For ambitious students, with unlocks earned through success:
+
+| Part | Price | Unlocks |
+|---|---|---|
+| **Airliner** body: 30 t pressurized tube, holds up to 20,000 L | $6,000 | after finishing 3 missions |
+| **Turbofan 120k**: 120 kN airliner fan, 2.4 t, thrifty (Airliner only) | $3,000 each | with the Airliner |
+| **2 or 4 engines** on the Airliner | engine price × count | with the Airliner |
+| **2 turbines** on a smaller body (Long-ranger, Fighter, …) | engine price × 2 | after all 6 missions |
+| **4 turbines** on a smaller body | engine price × 4 | after all 6 missions and every hop |
+
+- Only turbines pair up: the Turboprop, both turbofans and the Turbojet. Pistons stay single.
+- Each extra engine adds its thrust, weight, price and pod drag, and fuel use follows the thrust. Students see the trade-off in the Hangar's numbers.
+- Pods hang under the wings, at about a third of the way out for 2 engines and also at about two-thirds for 4. Turboprops ride on the wing, with propellers sized to clear the body.
+- Bigger tanks (8,000, 12,000 and 20,000 L) and longer, wider wings (up to 40 m span and 5 m chord) are there for the Airliner. The wind tunnel keeps its own trainer and sliders.
+- A sensible twin airliner (34 m × 4 m wings, 8,000 L) costs about $28,000 and lifts off at about 260 km/h in roughly 500 m. Fuel bills are big, as they should be. Free fly is free, so once unlocked it's the place to enjoy it.
+- The teacher, and test accounts, have everything unlocked. The background airliners now use the same model.
+
 ## Weather, challenges and the teacher panel
 
 - **Every flight has its own weather.** Each hop and mission gets its own wind and sky (mostly westerlies, sometimes calm, easterly, gusty, rainy or stormy) and its own take-off time, and both change every day. Students can't pick them: the Departures board shows each flight's time and a weather symbol, the selected flight shows the full forecast, and the pre-flight briefing spells it out. It is the same for everyone in the class on the same day. The very first hop (BF101) always leaves in the morning. Range estimates on the board use each flight's own wind. Windsocks and wind turbines on the Hangar screen follow the day's general weather.
@@ -131,7 +150,7 @@ Students don't have to do anything to get on the boards.
 - **Flying through clouds.** Clouds have no edges to hit. Inside one, the screen fills with the cloud's colour (white by day, grey in rain, dark at night), fading in at the cloud's edge and thickest in the middle; your own plane still shows faintly. On rain days the cloud deck does the same as you climb through it.
 - **Big timer, top centre.** On every hop and mission a black-and-yellow timer at the top centre of the flight screen shows the flight time (with your best and the class best on hops). On the ring course in Free fly it shows the course time from the first ring, with your best and which ring is next.
 - **Other traffic.** Now and then an airliner crosses high overhead (9–12 km up, with contrails), and small planes pass a few km away, never at your height. They're scenery: they fly straight through, can't be hit and aren't on the radar. Settings are `TRAFFIC` in `js/main.js`.
-- **Warnings** (stall, oxygen, gear, landing) stack just above the flight instruments in the bottom-left corner, newest next to the gauges, so the middle of the screen stays clear. The keyboard guide fades while a warning shows.
+- **Warnings** (stall, oxygen, gear, landing) stack just above the flight instruments in the bottom-left corner, newest next to the gauges, so the middle of the screen stays clear. The keyboard guide fades while a warning shows. The left side is one column, stacked from the bottom up: keyboard guide, flight details, warnings, instruments. They never overlap: on a short screen the guide steps aside first, then the oldest warnings. The four-forces panel sits beside the instruments.
 - **Shadow.** Close to the ground your plane casts a shadow with its real outline: wings, tail and wheels, banking, pitching and folding its gear with the plane. It helps judge the last few metres of a landing, on both maps.
 - **Smooth ground.** The land, hills, forests, towns and clouds are drawn relative to the camera. The map is over 1000 km across, and graphics cards keep only about 7 digits, so far from the map's origin positions were rounded to about 6 cm and the ground moved in small jumps instead of gliding.
 - **Plane models.** The landing gear legs come straight out of the wing (low-wing planes) or angle out from the bottom of the body (high-wing planes), down to an axle and hub, so nothing floats. Every open end is capped: jet pods have a dark fan face and a nozzle, and the body's tail is closed, so you can't see through any part. Jet exhaust grows with the throttle; above about 85 % it goes to full burn, with a long white-hot core, a flickering outer flame, blue shock diamonds and a glowing nozzle.

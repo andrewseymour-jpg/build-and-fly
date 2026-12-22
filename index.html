@@ -316,6 +316,12 @@ body:has(#fly.on) #guide{display:none}
 .vpane[hidden]{display:none}
 .tchTag{display:inline-block;background:#1d5d95;color:#fff;font:700 10px B612,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:2px 6px;border-radius:2px;vertical-align:middle}
 .liveDiag{margin-top:8px;font-size:14px}.liveDiag pre{white-space:pre-wrap;font-size:12px;background:#141414;color:#e6e6e6;padding:8px;border-radius:3px;max-height:180px;overflow:auto}
+/* the left column stacks its panels from the bottom up, so they never overlap; the keyboard guide gives way first */
+#leftCol{position:absolute;left:12px;bottom:12px;top:calc(var(--hTopH,190px) + 22px);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:8px;pointer-events:none;z-index:2}
+#leftCol>.hud{position:static;transform:none;pointer-events:auto;flex:none}
+#leftCol>#keys{flex:0 1000 auto;min-height:0;overflow:hidden}
+#leftCol>#warn{pointer-events:none;flex:0 1 auto;min-height:0;overflow:hidden} /* short screens: the oldest warnings are cut first */
+#leftCol>#keys.clip{visibility:hidden}
 #cloudFog{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0}
 #spotMap{position:fixed;inset:0;z-index:80;background:#03141ee6;display:grid;place-items:center}
 #spotMap[hidden]{display:none}
@@ -451,7 +457,7 @@ details.whyF .tip{margin-top:6px}
 #radar{width:188px;height:188px;display:block;border-radius:50%;background:#062433}
 #radarBox .row{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-top:4px}
 #radarBox button{min-height:32px;padding:2px 10px;font-family:B612;font-size:13px}
-#inst{left:12px;bottom:12px;display:grid;grid-template-columns:96px 150px 96px;gap:10px;align-items:center;padding:10px 12px}
+#inst{display:grid;grid-template-columns:96px 150px 96px;gap:10px;align-items:center;padding:10px 12px}
 #inst .pfS{display:grid;gap:1px;align-content:center}
 #inst b{font-size:32px;line-height:1;font-variant-numeric:tabular-nums}
 #inst .lab{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9fc4d6;font-family:B612}
@@ -459,7 +465,7 @@ details.whyF .tip{margin-top:6px}
 #inst .pfA{display:grid;justify-items:center;gap:2px}#inst .pfA svg{width:150px;height:150px;display:block}
 #inst .hdg{font-size:17px;font-weight:700;letter-spacing:.04em}#inst .sub{font-size:13px;font-family:B612;color:#cfe3ec;text-align:center;min-height:16px}
 #inst .gauge{width:84px}
-#details{left:12px;bottom:238px;display:grid;grid-template-columns:repeat(3,auto);gap:4px 16px;font-family:B612;font-size:14px;padding:8px 12px}
+#details{display:grid;grid-template-columns:repeat(3,auto);gap:4px 16px;font-family:B612;font-size:14px;padding:8px 12px}
 #details b{font-family:B612,sans-serif;font-size:22px;display:block;line-height:1}
 #details span{color:#cfe3ec;font-size:12px}
 #fly.hide-info #hTop,#fly.hide-radar #radarBox,#fly.hide-details #details,#fly.hide-forces #forces,#fly.hide-ctrl #ctrl .row:not(.keep){display:none}
@@ -467,7 +473,7 @@ details.whyF .tip{margin-top:6px}
 #keys{transition:opacity 1.2s}#keys.under{opacity:.18;transition:opacity .3s}#keys.fade{opacity:0;pointer-events:none}#keys.off{display:none}
 .gauge{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-top:3px}
 .gauge i{display:block;height:100%;background:var(--ok)}
-#forces{left:50%;bottom:12px;transform:translateX(-50%);width:min(300px,36vw)}
+#forces{left:calc(var(--instW,386px) + 24px);bottom:12px;width:clamp(170px,calc(100vw - var(--instW,386px) - 640px),300px)} /* next to the instruments, clear of the buttons on the right */
 #forces svg{display:block;width:100%;height:auto}
 #ctrl{right:12px;bottom:12px;display:grid;gap:8px;justify-items:end}
 #ctrl .row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -476,12 +482,12 @@ details.whyF .tip{margin-top:6px}
 #ctrl button:disabled{opacity:.4}
 #landBtn{background:var(--coral)!important;font-size:20px!important;font-weight:700}
 /* warnings sit just above the flight instruments, bottom left, newest at the bottom next to the gauges */
-#warn{left:12px;bottom:calc(var(--instH,250px) + 18px);width:var(--instW,386px);display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:18px;font-weight:700;line-height:1.25;pointer-events:none;z-index:3}
+#warn{width:var(--instW,386px);display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:18px;font-weight:700;line-height:1.25;pointer-events:none;z-index:3}
 #warn div{padding:6px 12px;border-radius:4px;border-left:5px solid #0006}
 #warn .red{background:#d6402bee;font-size:20px}#warn .amb{background:#e08a00ee}#warn .blu{background:#0b3d57e6;font-size:16px;font-weight:600}
-#keys{left:12px;top:50%;transform:translateY(-50%);font-family:B612;font-size:13px;max-width:220px}
+#keys{font-family:B612;font-size:13px;max-width:220px}
 #keys kbd{background:#ffffff25;border-radius:4px;padding:0 5px;font-family:inherit;font-weight:700}
-@media (max-height:720px){#keys{top:180px;transform:none;font-size:12px;line-height:1.3;padding:8px 10px}}
+@media (max-height:720px){#keys{font-size:12px;line-height:1.3;padding:8px 10px}}
 #touch{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);display:none;gap:6px;grid-template-columns:repeat(3,56px)}
 #touch button{min-height:56px;background:#0b3d57aa;font-size:22px;padding:0}
 @media (pointer:coarse){#touch{display:grid}#keys{display:none}}
@@ -569,6 +575,11 @@ details.whyF .tip{margin-top:6px}
   <div class="hud" id="bigTimer" hidden aria-live="off"></div>
   <div class="hud glass" id="hTop"><div class="title" id="hTitle"></div><div id="prog"><i></i></div><div class="row" id="hRow"></div></div>
   <div class="hud glass" id="radarBox"><canvas id="radar" width="376" height="376"></canvas><div class="row"><span id="rRange">200 km</span><button id="rZoom">Zoom</button></div><div id="rPeers" style="font-family:Barlow;font-size:13px"></div></div>
+  <!-- left column, stacked from the bottom: keyboard guide, flight details, warnings, instruments -->
+  <div id="leftCol">
+  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><span class="kPitch"><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend</span><br><span class="kRoll"><kbd>←</kbd>/<kbd>→</kbd> bank to turn</span><br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu · <kbd>N</kbd> sound<br>Drag the view to look around · scroll to zoom</div>
+  <div class="hud glass" id="details"></div>
+  <div class="hud" id="warn"></div>
   <div class="hud glass" id="inst">
     <div class="pfS"><span class="lab">Airspeed</span><b id="iSpd">0</b><span class="u">km/h</span>
       <span class="lab" style="margin-top:6px">Thrust</span><div class="gauge"><i id="iThBar"></i></div><span class="u" id="iTh">0 %</span></div>
@@ -585,10 +596,8 @@ details.whyF .tip{margin-top:6px}
       <span class="lab" style="margin-top:6px">Climb</span><span class="vs" id="iVs">0.0 m/s</span>
       <span class="lab" style="margin-top:6px">Fuel</span><div class="gauge"><i id="iFuelBar"></i></div><span class="u" id="iFuel">0 L</span></div>
   </div>
-  <div class="hud glass" id="details"></div>
+  </div>
   <div class="hud glass" id="forces"></div>
-  <div class="hud glass" id="keys"><b style="font-size:16px">Controls</b><br><kbd>W</kbd>/<kbd>S</kbd> throttle<br><span class="kPitch"><kbd>↑</kbd>/<kbd>↓</kbd> climb / descend</span><br><span class="kRoll"><kbd>←</kbd>/<kbd>→</kbd> bank to turn</span><br><kbd>A</kbd> autopilot · <kbd>1</kbd>–<kbd>6</kbd> time speed<br><kbd>G</kbd> gear · <kbd>C</kbd> camera<br><kbd>L</kbd> land · <kbd>M</kbd> map · <kbd>Esc</kbd> menu · <kbd>N</kbd> sound<br>Drag the view to look around · scroll to zoom</div>
-  <div class="hud" id="warn"></div>
   <div id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pmHead"><div class="pmBox">
     <div class="pmTop"><span class="pmTag">Paused</span><h2 id="pmHead">Paused</h2><p id="pmTitle"></p></div>
     <div class="pmActs">
@@ -672,16 +681,16 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-22h"></script>
-<script src="js/net.js?v=2026-12-22h"></script>
-<script src="js/terrain.js?v=2026-12-22h"></script>
-<script src="js/geo.js?v=2026-12-22h"></script>
-<script src="js/physics.js?v=2026-12-22h"></script>
-<script src="js/questions.js?v=2026-12-22h"></script>
-<script src="js/models.js?v=2026-12-22h"></script>
-<script src="js/sound.js?v=2026-12-22h"></script>
-<script src="js/tunnel.js?v=2026-12-22h"></script>
-<script src="js/testpanel.js?v=2026-12-22h"></script>
-<script src="js/main.js?v=2026-12-22h"></script>
+<script src="js/config.js?v=2026-12-22i"></script>
+<script src="js/net.js?v=2026-12-22i"></script>
+<script src="js/terrain.js?v=2026-12-22i"></script>
+<script src="js/geo.js?v=2026-12-22i"></script>
+<script src="js/physics.js?v=2026-12-22i"></script>
+<script src="js/questions.js?v=2026-12-22i"></script>
+<script src="js/models.js?v=2026-12-22i"></script>
+<script src="js/sound.js?v=2026-12-22i"></script>
+<script src="js/tunnel.js?v=2026-12-22i"></script>
+<script src="js/testpanel.js?v=2026-12-22i"></script>
+<script src="js/main.js?v=2026-12-22i"></script>
 </body>
 </html>

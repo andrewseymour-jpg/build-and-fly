@@ -235,8 +235,18 @@ function renderTop() {
 // ---------- Hangar ----------
 let est = null, estKey = '', estTimer = 0;
 function setBuild(patch) { Object.assign(G.build, patch); if (guideOn && !G.guideBuilt) { G.guideBuilt = true; setTimeout(updateGuide, 600); } save(); renderHangar(); rebuildStagePlane(); sendPresence(true); }
+// Big parts unlock with success. The Airliner body and its fan: after 3 missions. Two turbines on a smaller body:
+// after all 6 missions. Four: after all 6 missions and every hop. (On the Airliner, 2 or 4 come with the body.)
+// The teacher, and test accounts, have everything.
+function unlocks() {
+  const done = G.done || [], m = MISSIONS.filter(x => done.includes(x.id)).length, h = HOPS.filter(x => done.includes(x.id)).length, all = isTeacher() || !!G.test;
+  return { liner: all || m >= 3, twin: all || m >= MISSIONS.length, quad: all || (m >= MISSIONS.length && h >= HOPS.length), m, h };
+}
+const LOCK_TXT = { liner: 'Unlocks after you finish 3 missions', twin: 'Unlocks after you finish all 6 missions', quad: 'Unlocks after all 6 missions and every hop' };
+function partLock(kind, id) { return ((kind === 'fus' && id === 'liner') || (kind === 'eng' && id === 'bigfan')) && !unlocks().liner ? LOCK_TXT.liner + ' (' + unlocks().m + ' of 3 so far)' : ''; }
+function engChoiceOK(b, n) { if (n === 1) return true; if (!P.TURBINE(b.eng)) return false; if (b.fus === 'liner') return true; const u = unlocks(); return n === 2 ? u.twin : u.quad; }
 function partCard(kind, p, sel, extra, disabled, reason) {
-  const afford = true;
+  const lock = partLock(kind, p.id); if (lock && !sel) { disabled = true; reason = lock; }
   return `<button class="card" data-k="${kind}" data-id="${p.id}" aria-pressed="${sel}" ${disabled ? 'disabled' : ''}><strong>${esc(p.name)}</strong><span class="price">${p.cost ? money(p.cost) : 'Free'}</span><small>${esc(extra)}</small>${reason ? `<small style="color:var(--bad)">${esc(reason)}</small>` : ''}</button>`;
 }
 // physics explanations fold away under "Why?" (and stay open once a student opens one)
@@ -259,6 +269,10 @@ function renderHangar() {
     <div class="slider"><label for="sweep">Wing sweep</label><input type="range" id="sweep" min="0" max="${P.WING.sweepMax}" step="5" value="${s.sweep}"><output>${s.sweep}°</output></div>
     ${why('shape', shapeTip(s))}</div>
   <div class="group"><h3>Engine <small>thrust in, fuel out</small></h3><div class="cards">${P.ENGINES.map(e => partCard('eng', e, e.id === b.eng, `${e.kind === 'jet' ? (e.T / 1000) + ' kN jet' : (e.P / 1000) + ' kW propeller'} · ${e.mass} kg · ${e.blurb}`, false, e.cls > F_.cls ? 'Needs a bigger body' : '')).join('')}</div></div>
+  <div class="group"><h3>How many engines <small>turbines can be paired on the wings: more push, more weight, more fuel</small></h3><div class="chips">${[1, 2, 4].map(n => {
+    const ok = engChoiceOK(b, n), turb = P.TURBINE(b.eng), u = unlocks();
+    const note = n === 1 ? 'one engine' : !turb ? 'turbine engines only' : b.fus === 'liner' ? (n === 2 ? 'twin' : 'four') : ok ? (n === 2 ? 'twin' : 'four') : LOCK_TXT[n === 2 ? 'twin' : 'quad'] + ' (' + (n === 2 ? u.m + ' of 6 missions' : u.m + ' of 6 missions, ' + u.h + ' of ' + HOPS.length + ' hops') + ')';
+    return `<button class="card" data-nengines="${n}" aria-pressed="${P.engCount(b) === n}" ${ok ? '' : 'disabled'}><strong>${n}×</strong><small>${esc(note)}</small></button>`; }).join('')}</div></div>
   <div class="group"><h3>Fuel tank <small>1 L of fuel weighs 0.8 kg</small></h3><div class="chips">${P.TANKS.map(t => `<button class="card" data-k="tank" data-id="${t.id}" aria-pressed="${t.id === b.tank}" ${t.L > F_.maxTank ? 'disabled title="Too big for this body"' : ''}><strong>${t.L} L</strong><span class="price">${money(t.cost)}</span></button>`).join('')}</div></div>
   <div class="group"><h3>Extras</h3><div class="cards"><button class="card" id="apCard" aria-pressed="${!!b.ap}"><strong>Autopilot</strong><span class="price">${money(P.AUTOPILOT.cost)}</span><small>Holds your altitude and steers to the next airport. Unlocks time speeds above 5×. You still run the throttle.</small></button></div></div>
   <div class="group"><h3>My planes <small>save up to ${MAX_SAVED} designs</small></h3><div id="saved"></div></div>
@@ -318,7 +332,7 @@ function wingTip(s) {
   if (s.AR < 6) return 'Short, stubby wings: strong and cheap, but induced drag is high, so slow cruising burns more fuel.';
   return 'Lift = ½ × air density × speed² × wing area × lift coefficient. More area lifts more at low speed; more span (aspect ratio) cuts induced drag.';
 }
-const keyOf = b => JSON.stringify([b.span, b.chord, b.fus, b.eng, b.tank, !!b.ap, b.inc === undefined ? 2 : +b.inc, b.nose === undefined ? 0.5 : +b.nose, +b.tail || 1, +b.sweep || 0]);
+const keyOf = b => JSON.stringify([b.span, b.chord, b.fus, b.eng, P.engCount(b), b.tank, !!b.ap, b.inc === undefined ? 2 : +b.inc, b.nose === undefined ? 0.5 : +b.nose, +b.tail || 1, +b.sweep || 0]);
 // ---------- Saved planes and the class records board ----------
 const MAX_SAVED = 6;
 let boardRows = [], studRows = [], unBoard = null, unStud = null, classNote = '';
@@ -681,10 +695,17 @@ $('parts').addEventListener('click', e => {
   if (c.dataset.revert) { const x = (G.proven || {})[c.dataset.revert]; if (x) loadPlane(x.build); return; }
   if (c.dataset.paint) return setBuild({ paint: c.dataset.paint });
   if (c.id === 'apCard') return setBuild({ ap: !G.build.ap });
+  if (c.dataset.nengines) return setBuild({ n: +c.dataset.nengines });
   const k = c.dataset.k, id = c.dataset.id; if (!k) return;
   const patch = { [k]: id };
   if (k === 'fus') { const f = P.FUSELAGES.find(x => x.id === id); const tk = P.TANKS.find(t => t.id === G.build.tank); if (tk.L > f.maxTank) patch.tank = P.TANKS.filter(t => t.L <= f.maxTank).pop().id; const en = P.ENGINES.find(x => x.id === G.build.eng); if (en.cls > f.cls) patch.eng = P.ENGINES.filter(x => x.cls <= f.cls).pop().id; }
   if (k === 'eng') { const en = P.ENGINES.find(x => x.id === id); const f = P.FUSELAGES.find(x => x.id === G.build.fus); if (en.cls > f.cls) patch.fus = P.FUSELAGES.find(x => x.cls >= en.cls).id; }
+  // engine count follows the body and engine: an airliner starts as a twin, pistons stay single,
+  // and a smaller body drops back to what this student has unlocked
+  const nb = Object.assign({}, G.build, patch);
+  if (k === 'fus' && id === 'liner' && !P.TURBINE(nb.eng)) { patch.eng = nb.eng = 'bigfan'; }
+  if (nb.fus === 'liner' && P.TURBINE(nb.eng) && (+nb.n || 1) === 1 && (k === 'fus' || k === 'eng')) patch.n = 2;
+  else if (!engChoiceOK(nb, +nb.n || 1)) patch.n = engChoiceOK(nb, 2) ? 2 : 1;
   setBuild(patch);
 });
 $('parts').addEventListener('keydown', e => { if (e.target.id === 'saveName' && e.key === 'Enter') { e.preventDefault(); $('saveBtn').click(); } });
@@ -2201,8 +2222,13 @@ function hud() {
   for (let i = warns.length - 1; i >= 0; i--) if (warns[i].until < now) warns.splice(i, 1);
   // the newest messages first in the list, and the live ones (stall, oxygen, landing) closest to the gauges
   const wl = warns.map(w => [w.cls, w.text]).slice(-2).concat(live).slice(-3), wh = wl.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join('');
-  if (wh !== W3.warnH) { W3.warnH = wh; $('warn').innerHTML = wh; } kg.classList.toggle('under', wl.length > 0);
+  // short screens: the column squeezes the warnings box, so drop the oldest messages whole rather than cut one
+  const wb = $('warn'); if (wh !== W3.warnH) { W3.warnH = wh; wb.innerHTML = wh; }
+  { const kids = [...wb.children], need = kids.reduce((a, k) => a + k.offsetHeight + 4, -4); if (kids.length > 1 && need > wb.clientHeight + 2) { kids[0].remove(); W3.warnH = null; } }
+  kg.classList.toggle('under', wl.length > 0);
+  kg.classList.toggle('clip', kg.offsetParent !== null && kg.scrollHeight > kg.clientHeight + 6); // no room: hide the guide rather than show half of it
   const ib = $('inst'), iw = ib.offsetWidth, ih = ib.offsetHeight; if (iw !== W3.instW || ih !== W3.instH) { W3.instW = iw; W3.instH = ih; const fl = $('fly').style; fl.setProperty('--instW', iw + 'px'); fl.setProperty('--instH', ih + 'px'); }
+  { const ht = $('hTop'), hh = ht.offsetParent ? ht.offsetHeight : 0; if (hh !== W3.hTopH) { W3.hTopH = hh; $('fly').style.setProperty('--hTopH', hh + 'px'); } } // the left column starts below the top panel
   radar();
 }
 function forces(o) {
@@ -2369,7 +2395,7 @@ function poseShadow(real) {
 // Airliners cruise at 9–12 km with contrails, so you see them far off; small planes pass a few km away,
 // never at your height. At most 2 of each at a time, each passing within about 4–15 km of you.
 const TRAFFIC = {
-  jet: { max: 2, every: [35, 110], build: { span: 10, chord: 1.4, inc: 2, nose: 0.6, tail: 1, sweep: 28, fus: 'ranger', eng: 'fan', tank: 't400', ap: false, paint: 'white' }, scale: 3.6, v: [220, 245], h: [9000, 11800] },
+  jet: { max: 2, every: [35, 110], build: { span: 34, chord: 4, inc: 2, nose: 0.6, tail: 1, sweep: 28, fus: 'liner', eng: 'bigfan', n: 2, tank: 't8000', ap: false, paint: 'white' }, scale: 1, v: [220, 245], h: [9000, 11800] },
   ga: { max: 2, every: [50, 160], build: { span: 10, chord: 1.2, inc: 2, nose: 0.5, tail: 1, sweep: 0, fus: 'trainer', eng: 'flat4', tank: 't100', ap: false, paint: 'white' }, scale: 1, v: [50, 65], h: [500, 2200] },
 };
 const rr = (a, b) => a + Math.random() * (b - a);
@@ -2386,7 +2412,7 @@ function spawnTraffic(kind) {
   if (kind === 'ga' && Math.abs(h - st.h) < 400) h = st.h + (st.h > 1300 ? -500 : 500); // never at your height
   if (kind === 'jet') { // contrails behind the engines: long, thin, fading with distance into the fog
     const cm = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false });
-    for (const sx of [-1, 1]) { const c = new T.Mesh(new T.CylinderGeometry(2.5, 14, 2400, 6, 1, true), cm); c.rotation.x = Math.PI / 2; c.position.set(sx * 9, 0, 1220); g.add(c); }
+    for (const sx of [-1, 1]) { const c = new T.Mesh(new T.CylinderGeometry(2.5, 14, 2400, 6, 1, true), cm); c.rotation.x = Math.PI / 2; c.position.set(sx * 5.4, -2.5, 1215); g.add(c); }
   }
   // start 25–45 km away and aim at a point 4–15 km to one side of you, so it crosses your view
   const ang = Math.random() * Math.PI * 2, R = rr(25000, 45000), sx = st.x + Math.sin(ang) * R, sy = st.y + Math.cos(ang) * R;
@@ -2692,7 +2718,7 @@ function draw3D(rt) {
   if (W3.turbs) { const spin = Math.min(2.2, P.WIND.base * 0.16 + 0.2) * (F.lastRdt || 0.016); for (const t of W3.turbs) { const near = Math.abs(t.x - st.x) + Math.abs(t.y - st.y) < 40000; t.rotor.visible = near && !F.ces; if (near) { t.rotor.userData.spin += spin; t.rotor.rotation.z = t.rotor.userData.spin; } } }
   for (const ap of W3.airports) { const b = ap.userData.beacon; if (b) b.material.color.setHex((rt % 2) < 1 ? 0x40ff70 : 0xffffff); }
   // chase camera
-  const span = G.build.span, back = [11, 70, 16][W3.camMode] + span * 0.75, up = [3, 24, 1.5][W3.camMode] + span * 0.12;
+  const span = Math.max(G.build.span, F.s.F.len), big = Math.max(0, span - 18), back = [11, 70, 16][W3.camMode] + span * 0.75 + big, up = [3, 24, 1.5][W3.camMode] + span * 0.12 + big * 0.15; // big planes: the camera stands further back
   const fx = Math.sin(st.psi), fy = Math.cos(st.psi), rdt = F.lastRdt || 0.016;
   // The camera follows a smoothed climb angle: the plane's small wobbles and gust bumps show on the plane itself,
   // while the ground and horizon stay steady instead of shaking with every bump.
@@ -2752,7 +2778,7 @@ function draw3D(rt) {
 function sanitizeBuild(b) {
   b = b || {}; const d = fresh().build;
   const ok = (list, id) => list.some(x => x.id === id);
-  return { span: clamp(+b.span || d.span, P.WING.spanMin, P.WING.spanMax), chord: clamp(+b.chord || d.chord, P.WING.chordMin, P.WING.chordMax), fus: ok(P.FUSELAGES, b.fus) ? b.fus : d.fus, eng: ok(P.ENGINES, b.eng) ? b.eng : d.eng, tank: ok(P.TANKS, b.tank) ? b.tank : d.tank, ap: !!b.ap, paint: M.PAINTS.some(p => p.id === b.paint) ? b.paint : 'white', inc: clamp(isFinite(+b.inc) && b.inc !== null && b.inc !== '' ? +b.inc : 2, P.WING.incMin, P.WING.incMax), nose: clamp(isFinite(+b.nose) && b.nose !== null && b.nose !== '' ? +b.nose : 0.5, 0, 1), tail: clamp(+b.tail || 1, P.WING.tailMin, P.WING.tailMax), sweep: clamp(+b.sweep || 0, 0, P.WING.sweepMax) };
+  return { span: clamp(+b.span || d.span, P.WING.spanMin, P.WING.spanMax), chord: clamp(+b.chord || d.chord, P.WING.chordMin, P.WING.chordMax), fus: ok(P.FUSELAGES, b.fus) ? b.fus : d.fus, eng: ok(P.ENGINES, b.eng) ? b.eng : d.eng, n: [2, 4].includes(+b.n) ? +b.n : 1, tank: ok(P.TANKS, b.tank) ? b.tank : d.tank, ap: !!b.ap, paint: M.PAINTS.some(p => p.id === b.paint) ? b.paint : 'white', inc: clamp(isFinite(+b.inc) && b.inc !== null && b.inc !== '' ? +b.inc : 2, P.WING.incMin, P.WING.incMax), nose: clamp(isFinite(+b.nose) && b.nose !== null && b.nose !== '' ? +b.nose : 0.5, 0, 1), tail: clamp(+b.tail || 1, P.WING.tailMin, P.WING.tailMax), sweep: clamp(+b.sweep || 0, 0, P.WING.sweepMax) };
 }
 
 // ---------- Ghost races on the short hops ----------
