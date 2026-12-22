@@ -294,8 +294,11 @@ function renderHangar() {
     [est && estKey === keyOf(b) ? Math.round(est.cruise * 3.6) + ' km/h' : '…', 'Best-range speed'],
     [est && estKey === keyOf(b) ? Math.round(est.km).toLocaleString() + ' km' : '…', 'Range estimate'],
     ...(() => { const h = handling(s); return [
-      [h.pitch[0], 'Nose (pitch) stability', 'A long fuselage (tail arm) compared with the wing chord keeps the nose steady.', h.pitch[1]],
-      [h.roll[0], 'Roll', 'Short wings roll quickly but get knocked around. Long wings are steady but slow to roll.', h.roll[1]],
+      [(s.LDmax * 0.93).toFixed(1) + ' km', 'Glide from 1,000 m', 'How far it glides if the engine stops at 1,000 m, in still air with the wheels up. Long, slender wings glide far. Short, swept wings sink fast, so keep the power on or keep your speed up.', s.LDmax >= 9 ? 'ok' : 'sun'],
+      [h.roll[0], 'Roll rate', 'How fast it tips into a turn, at twice its stall speed. Short, narrow wings roll fast. Long, wide or swept wings and heavy planes roll slowly and take longer to start and stop.', h.roll[1]],
+      [h.pull[0], '90° turn', `How long a quarter turn takes in Simple style. More wing area for the weight and a strong body turn tighter. This plane can pull ${s.hd.gMax.toFixed(1)} g.`, h.pull[1]],
+      [h.pitch[0], 'Nose response', 'How quickly you can change the wing angle. A strong body, a big tail, a narrow chord and a short nose answer quickly. Heavy airliners answer slowly, so plan ahead.', h.pitch[1]],
+      [h.eng[0], 'Throttle response', 'Pistons answer at once. Jet engines need time to spin up, and big fans take several seconds.', h.eng[1]],
       [h.ride[0], 'Ride in gusts', `About ${s.gustG.toFixed(2)} g bump per 1 m/s gust. Light planes with big wings feel gusts more.`, h.ride[1]]]; })(),
   ].map(([v, l, t, col]) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><b${col ? ` style="color:var(--${col})"` : ''}>${v}</b><span>${l}</span></div>`).join('');
   renderReach();
@@ -321,10 +324,13 @@ function incTip(s) {
   return base + ` At its best-range cruise this wing needs about <b>${cr.toFixed(1)}°</b>, so your fuselage flies ${Math.abs(d) < 0.8 ? '<b>almost level</b>: nicely set.' : d > 0 ? `<b>${d.toFixed(1)}° nose-down</b>: less incidence would cut drag.` : `<b>${(-d).toFixed(1)}° nose-up</b>: more incidence would cut drag.`}`;
 }
 function handling(s) {
-  const pitch = s.pitchStab >= 1.4 ? ['Steady', 'ok'] : s.pitchStab >= 0.9 ? ['Lively', 'sun'] : ['Twitchy', 'bad'];
-  const roll = s.rollAg >= 1.3 ? ['Nimble, twitchy', 'sun'] : s.rollAg >= 0.7 ? ['Balanced', 'ok'] : ['Steady, slow', 'sun'];
+  const rr = P.rollRate(s, s.vStall * 2) * 180 / Math.PI, a = s.hd.aoaRate, sp = s.hd.spool;
+  const pitch = [a.toFixed(a < 20 ? 1 : 0) + '°/s', a >= 22 || a < 9 ? 'sun' : 'ok'];
+  const roll = [Math.round(rr) + '°/s', rr >= 120 ? 'sun' : rr >= 45 ? 'ok' : 'sun'];
+  const tt = P.turnTime(s), pull = [tt.toFixed(1) + ' s', tt < 8 ? 'ok' : 'sun'];
+  const eng = [sp < 0.5 ? 'Instant' : sp < 1.1 ? 'Quick' : sp < 2 ? 'Some lag' : 'Slow', sp < 1.1 ? 'ok' : 'sun'];
   const ride = s.gustG < 0.18 ? ['Smooth', 'ok'] : s.gustG < 0.27 ? ['Some bumps', 'sun'] : ['Bumpy', 'bad'];
-  return { pitch, roll, ride };
+  return { pitch, roll, pull, eng, ride };
 }
 function wingTip(s) {
   if (s.AR > 18) return 'Very long, skinny wings: tiny induced drag and a glider-like lift-to-drag ratio, but the spar is heavy and expensive.';
@@ -376,6 +382,9 @@ const CMP_ROWS = [
   ['Highest altitude', (s, r) => r && r.alt, v => Math.round(v).toLocaleString() + ' m', 1],
   ['Fuel economy', (s, r) => r && r.econ, v => v.toFixed(1) + ' km/L', 1],
   ['Value', (s, r) => r && r.value, v => v.toFixed(1) + ' km/$100', 1],
+  ['Roll rate', (s, r) => P.rollRate(s, s.vStall * 2) * 180 / Math.PI, v => Math.round(v) + '°/s', 0],
+  ['90° turn', (s, r) => P.turnTime(s), v => v.toFixed(1) + ' s', -1],
+  ['Strength', (s, r) => s.hd.gMax, v => v.toFixed(1) + ' g', 0],
   ['Nose steadiness', (s, r) => s.pitchStab, v => v.toFixed(2), 0],
   ['Tail volume', (s, r) => s.Vh, v => v.toFixed(2), 0],
   ['Gust bump', (s, r) => s.gustG, v => v.toFixed(2) + ' g', -1],
@@ -1606,7 +1615,7 @@ function startFlight(mid) {
     const a = AIR[freeAir], ces = satOn(), gnd = ces ? a.elev : 0, q0 = spawnSpot(a);
     const m = { id: 'free', name: 'Free fly from ' + a.name, legs: [a.id, a.id], km: 0 };
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-      st: { x: q0.x, y: q0.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
+      st: { x: q0.x, y: q0.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0, rpm: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
       course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null, test: s0.problems.length > 0 };
     setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
@@ -1636,7 +1645,7 @@ function startFlight(mid) {
   const psi = Math.atan2(b.x - a.x, b.y - a.y);
   const ces = satOn(), gnd = ces ? a.elev : 0, q1 = spawnSpot(Object.assign({}, a, { rw: psi }));
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-    st: { x: q1.x, y: q1.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
+    st: { x: q1.x, y: q1.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0, rpm: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
   setWind(missionWx(m)); setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0; makeShadow(); resetTraffic();
@@ -1985,7 +1994,7 @@ const pilot = () => flyMode !== 'simple';
 const upKey = () => pilot() ? '↓' : '↑'; // the key that raises the nose
 function setFlyMode(m) {
   flyMode = m === 'simple' ? 'simple' : 'pilot'; lsSet('bf-flymode', flyMode);
-  if (F && F.live) { F.c.free = pilot(); F.elev = 0; F.c.trim = undefined; F.gamCmd = clamp(F.st.gam, -0.43, 0.43); if (!pilot()) { F.c.bank = clamp(Math.atan2(Math.sin(F.c.bank), Math.cos(F.c.bank)), -1.2, 1.2); } }
+  if (F && F.live) { F.c.free = pilot(); F.elev = 0; F.c.trim = undefined; F.gamCmd = clamp(F.st.gam, -0.43, F.s.hd.gamMax); if (!pilot()) { F.c.bank = clamp(Math.atan2(Math.sin(F.c.bank), Math.cos(F.c.bank)), -1.2, 1.2); } }
   keyGuide();
 }
 function keyGuide() {
@@ -2012,7 +2021,7 @@ function stepFlight(rdt) {
     if (KEYS.ArrowDown) F.apAlt = Math.max(300, F.apAlt - 800 * rdt);
     if (KEYS.ArrowLeft || KEYS.ArrowRight) { F.ap = false; F.gamCmd = st.gam; F.elev = 0; c.trim = undefined; if (F.warp > 5) F.warp = 5; renderControls(); showWarn('blu', 'Autopilot off: you have control', 2); }
   } else {
-    const D2R = Math.PI / 180;
+    const hd = s.hd, gLo = clamp(hd.gamMax, 0.35, 0.8); // handling worked out from the design (physics.js, handlingOf); gLo: steepest dive
     if (st.onGround) { // rotate on the runway: raise the nose up to 12° (the tail would hit the ground past that)
       const rmax = clamp(P.A_STALL - 1.5 - s.inc, 0, 12); // a steeply set wing needs (and allows) less nose-up on the runway
       const noseUp = pilot() ? KEYS.ArrowDown : KEYS.ArrowUp, noseDn = pilot() ? KEYS.ArrowUp : KEYS.ArrowDown;
@@ -2023,22 +2032,25 @@ function stepFlight(rdt) {
       const want = KEYS.ArrowDown ? 1 : KEYS.ArrowUp ? -1 : 0;
       F.elev = (F.elev || 0) + clamp(want - (F.elev || 0), -(want ? 1.8 : 3) * rdt, (want ? 1.8 : 3) * rdt);
     } else { // simple: in the air ↑/↓ set the climb angle and the plane holds it
-      if (KEYS.ArrowUp) F.gamCmd = clamp(F.gamCmd + 11 * D2R * rdt, -30 * D2R, 30 * D2R);
-      if (KEYS.ArrowDown) F.gamCmd = clamp(F.gamCmd - 11 * D2R * rdt, -30 * D2R, 30 * D2R);
+      if (KEYS.ArrowUp) F.gamCmd = clamp(F.gamCmd + hd.gamRate * rdt, -gLo, hd.gamMax);
+      if (KEYS.ArrowDown) F.gamCmd = clamp(F.gamCmd - hd.gamRate * rdt, -gLo, hd.gamMax);
     }
-    // Handling is tuned a little toward arcade: every design rolls briskly (short wings still a bit faster),
-    // and the roll rate eases in and out over a fraction of a second, so it feels quick but never jerky.
-    const rollMax = 1.15 + 0.55 * s.rollAg, bt = KEYS.ArrowLeft ? -0.85 : KEYS.ArrowRight ? 0.85 : 0;
-    const easeRoll = want => { F.rollV = (F.rollV || 0) + clamp(want - (F.rollV || 0), -10 * rdt, 10 * rdt); return F.rollV; };
+    // Rolling comes from the design: span, weight, sweep and speed set the roll rate; long, heavy planes are also slow to start and stop rolling.
+    const rollMax = P.rollRate(s, st.v), acc = rollMax / hd.rollT;
+    const easeRoll = want => { F.rollV = (F.rollV || 0) + clamp(want - (F.rollV || 0), -acc * rdt, acc * rdt); return F.rollV; };
+    // simple style: how far it banks. Past the normal 49° only with the speed to hold it, so a slow turn doesn't stall the wing.
+    const room = Math.acos(clamp(1.2 * (s.vStall / Math.max(st.v, 1)) ** 2, 0, 1)), bMax = Math.min(hd.bankMax, Math.max(0.85, room));
+    const bt = KEYS.ArrowLeft ? -bMax : KEYS.ArrowRight ? bMax : 0;
     if (st.onGround) { c.bank = 0; F.rollV = 0; if (KEYS.ArrowLeft) st.psi -= 0.25 * rdt; if (KEYS.ArrowRight) st.psi += 0.25 * rdt; }
     else if (pilot()) { // pilot: holding ←/→ keeps rolling, all the way round. Short wings roll faster. Let go: it stays, but a shallow bank slowly levels.
       const dir = KEYS.ArrowRight ? 1 : KEYS.ArrowLeft ? -1 : 0;
-      const rv = easeRoll(dir * rollMax * 1.1);
+      const rv = easeRoll(dir * rollMax);
       if (dir || Math.abs(rv) > 0.02) c.bank = wrapA(c.bank + rv * rdt);
-      else if (Math.abs(c.bank) < 0.5) c.bank -= clamp(c.bank, -0.15 * rdt, 0.15 * rdt);
+      else if (Math.abs(c.bank) < 0.5) c.bank -= clamp(c.bank, -hd.level * rdt, hd.level * rdt);
     }
-    else { // simple: bank toward 49° while held; let go and it rolls level again on its own
-      const want = clamp((bt - c.bank) * 4, -rollMax * (bt ? 1 : 0.6), rollMax * (bt ? 1 : 0.6));
+    else { // simple: bank toward the design's limit while held (airliner about 33°, trainer 50°, fighter 65° or more); let go and it rolls level again on its own
+      const e = bt - c.bank, k = rollMax * (bt ? 1 : 0.75);
+      const want = Math.sign(e) * Math.min(k, Math.min(4, 1.2 / hd.rollT) * Math.abs(e), Math.sqrt(1.2 * acc * Math.abs(e))); // start stopping the roll in time, so heavy planes don't swing past
       c.bank += easeRoll(want) * rdt;
     }
   }
@@ -2051,7 +2063,7 @@ function stepFlight(rdt) {
     F.gV += -F.gV / 1.6 * rdt + sig * Math.sqrt(2 * rdt / 1.6) * rn();
     F.gR += -F.gR / 1.0 * rdt + 0.06 * s.rollAg * calm * Math.sqrt(2 * rdt) * rn();
     st.gustA = Math.atan2(F.gV, Math.max(st.v, 10)) * 180 / Math.PI;
-    c.bank = c.free ? wrapA(c.bank + F.gR * rdt) : clamp(c.bank + F.gR * rdt, -1.2, 1.2);
+    c.bank = c.free ? wrapA(c.bank + F.gR * rdt) : clamp(c.bank + F.gR * rdt, -1.3, 1.3);
   } else st.gustA = 0;
   if (F.paused) return;
   const simDt = Math.min(rdt, 0.1) * F.warp, n = Math.ceil(simDt / 0.02), dt = simDt / n;
@@ -2709,7 +2721,7 @@ function draw3D(rt) {
   F.gearT = clamp((F.gearT || 0) + (c.gear === false ? 1 : -1) * (F.lastRdt || 0.016) / 2, 0, 1); M.setGear(p, F.gearT);
   p.rotation.set(0, 0, 0); p.rotation.order = 'YXZ';
   p.rotation.y = -st.psi; p.rotation.x = st.gam + (c.aoa - s_inc()) * Math.PI / 180 * Math.cos(c.bank); p.rotation.z = -c.bank;
-  M.animate(p, rt, st.fuel > 0 ? c.th : 0, { roll: (KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0), pitch: ((KEYS.ArrowUp ? 1 : 0) - (KEYS.ArrowDown ? 1 : 0)) * (pilot() ? -1 : 1), yaw: ((KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0)) * 0.4 });
+  M.animate(p, rt, st.fuel > 0 ? (st.rpm === undefined ? c.th : st.rpm) : 0, { roll: (KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0), pitch: ((KEYS.ArrowUp ? 1 : 0) - (KEYS.ArrowDown ? 1 : 0)) * (pilot() ? -1 : 1), yaw: ((KEYS.ArrowRight ? 1 : 0) - (KEYS.ArrowLeft ? 1 : 0)) * 0.4 });
   // shadow on the ground: fades out as you climb
   if (W3.shadow) { const agl = st.h - F.gnd, op = 0.32 * clamp(1 - agl / 150, 0, 1); W3.shadow.visible = op > 0.01;
     if (op > 0.01) { W3.shadow.userData.mat.opacity = op; W3.shadow.position.set(st.x, F.gnd + yo + 0.6, -st.y); poseShadow(p); } }
@@ -2740,6 +2752,9 @@ function draw3D(rt) {
   if (Math.abs(lk.az) > 1e-4 || Math.abs(lk.el) > 1e-4) { o.applyAxisAngle(Y_AXIS, lk.az); const side = new T.Vector3().crossVectors(o, Y_AXIS); if (side.lengthSq() > 1e-6) o.applyAxisAngle(side.normalize(), lk.el); }
   W3.cam.position.copy(p.position).add(o);
   W3.cam.position.y = Math.max(W3.cam.position.y, F.gnd + 3);
+  // sense of speed: the view widens as you go faster (from 60° up to 76°)
+  { const f = 60 + 16 * clamp((st.v - 50) / 230, 0, 1); W3.fov = (W3.fov || 60) + (f - (W3.fov || 60)) * (1 - Math.exp(-rdt / 0.8));
+    if (Math.abs(W3.cam.fov - W3.fov) > 0.05) { W3.cam.fov = W3.fgCam.fov = W3.fov; W3.cam.updateProjectionMatrix(); W3.fgCam.updateProjectionMatrix(); } }
   const orbit = clamp((Math.abs(lk.az) + Math.abs(lk.el)) / 0.3, 0, 1); // while looking around, aim at the plane itself
   if (W3.camMode === 0) { const a = new T.Vector3(st.x + fx * 120, st.h + yo + up * 0.9 + Math.sin(cg) * 120, -(st.y + fy * 120)).lerp(p.position, orbit); W3.cam.lookAt(a); } // chase: plane just below the middle of the screen
   else { const d = (W3.camMode === 1 ? 30 : 0) * (1 - orbit); W3.cam.lookAt(p.position.x + fx * d, p.position.y, p.position.z - fy * d); } // high view and side view look at the plane
@@ -2905,7 +2920,7 @@ $('sndBtn').onclick = () => { SND.setMuted(!SND.muted); sndBtn(); }; sndBtn();
 function flightSound(rdt) {
   if (!F || !F.live || F.paused || F.evOpen || !$('fly').classList.contains('on') || $('pauseMenu').classList.contains('on')) return SND.update(null);
   const near = P.A_STALL - 2, a = F.c.aoa;
-  SND.update({ th: F.c.th, v: F.st.v, jet: F.s.E && F.s.E.kind === 'jet', running: F.st.fuel > 0, rain: F.wx ? F.wx.rain : 0, stall: F.last && F.last.stalled ? 1 : !F.st.onGround && a > near ? 0.5 : 0, dt: rdt });
+  SND.update({ th: F.st.rpm === undefined ? F.c.th : F.st.rpm, v: F.st.v, jet: F.s.E && F.s.E.kind === 'jet', running: F.st.fuel > 0, rain: F.wx ? F.wx.rain : 0, stall: F.last && F.last.stalled ? 1 : !F.st.onGround && a > near ? 0.5 : 0, dt: rdt });
 }
 function frame(now) {
   requestAnimationFrame(frame);

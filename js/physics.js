@@ -12,12 +12,12 @@
 
   // ---------- Parts catalogue ----------
   const FUSELAGES = [
-    { id: 'pod', name: 'Pod', blurb: 'One seat, tiny and light. Fits small engines only.', mass: 110, f: 0.14, maxTank: 30, cls: 1, ceil: 3800, cost: 0, len: 5.5, wid: 0.9, color: 0xf2c230 },
-    { id: 'trainer', name: 'Trainer', blurb: 'Two seats, roomy. Fits piston engines.', mass: 240, f: 0.28, maxTank: 150, cls: 2, ceil: 3800, cost: 875, len: 7.5, wid: 1.3, color: 0xe8ecef },
-    { id: 'ranger', name: 'Long-ranger', blurb: 'Slim body with wet tanks. Fits up to turboprops and small jets.', mass: 360, f: 0.30, maxTank: 1200, cls: 3, ceil: 7600, cost: 2750, len: 9, wid: 1.4, color: 0x3aa0e8 },
-    { id: 'fighter', name: 'Fighter', blurb: 'Heavy, strong and sleek. Fits any engine and a huge tank.', mass: 850, f: 0.36, maxTank: 5000, cls: 4, ceil: 15000, cost: 4375, len: 13, wid: 1.8, color: 0x8a96a3 },
+    { id: 'pod', name: 'Pod', blurb: 'One seat, tiny and light. Fits small engines only.', mass: 110, f: 0.14, maxTank: 30, cls: 1, ceil: 3800, cost: 0, len: 5.5, wid: 0.9, gLim: 4, color: 0xf2c230 },
+    { id: 'trainer', name: 'Trainer', blurb: 'Two seats, roomy. Fits piston engines.', mass: 240, f: 0.28, maxTank: 150, cls: 2, ceil: 3800, cost: 875, len: 7.5, wid: 1.3, gLim: 4.6, color: 0xe8ecef },
+    { id: 'ranger', name: 'Long-ranger', blurb: 'Slim body with wet tanks. Fits up to turboprops and small jets.', mass: 360, f: 0.30, maxTank: 1200, cls: 3, ceil: 7600, cost: 2750, len: 9, wid: 1.4, gLim: 4, color: 0x3aa0e8 },
+    { id: 'fighter', name: 'Fighter', blurb: 'Heavy, strong and sleek. Fits any engine and a huge tank.', mass: 850, f: 0.36, maxTank: 5000, cls: 4, ceil: 15000, cost: 4375, len: 13, wid: 1.8, gLim: 9, color: 0x8a96a3 },
     // an airliner: a long pressurized tube with wet wings. Unlocks after 3 missions; flies with 2 or 4 engines on the wings
-    { id: 'liner', name: 'Airliner', blurb: 'A 150-seat pressurized cabin. Fits every engine, two or four of them on the wings, and a giant tank.', mass: 30000, f: 1.6, maxTank: 20000, cls: 5, ceil: 15000, cost: 6000, len: 34, wid: 3.9, color: 0xeef1f4 },
+    { id: 'liner', name: 'Airliner', blurb: 'A 150-seat pressurized cabin. Fits every engine, two or four of them on the wings, and a giant tank.', mass: 30000, f: 1.6, maxTank: 20000, cls: 5, ceil: 15000, cost: 6000, len: 34, wid: 3.9, gLim: 2.6, color: 0xeef1f4 },
   ];
   const ENGINES = [
     { id: 'putt', name: 'Putt-Putt 45', kind: 'prop', blurb: '45 kW piston and propeller. Sips fuel.', P: 45000, mass: 55, sfc: 0.30, cls: 1, cost: 250, lapse: 1.0 },
@@ -84,6 +84,7 @@
     s.roll = takeoffRoll(s);
     // Ride in gusts: extra g from a 1 m/s up-gust at 1.6 × stall speed = ρ·V·S·(lift slope) / (2·m·g)
     s.gustG = 0.5 * RHO0 * 1.6 * s.vStall * s.S * 4.77 * clK / (s.mtow * g);
+    s.hd = handlingOf(s, build);
     s.problems = [];
     if (E.cls > F.cls) s.problems.push(E.name + ' is too big for the ' + F.name + ' body.');
     if (T.L > F.maxTank) s.problems.push('The ' + F.name + ' body holds at most ' + F.maxTank + ' L of fuel.');
@@ -91,6 +92,41 @@
     else if (!s.problems.length && climbRate(s, 300, s.mtow) < 1) s.problems.push('Too heavy or underpowered to climb: with full tanks it can lift off but can\'t climb safely over hills and trees. Lighten it or add power or wing.');
     return s;
   }
+
+  // How the plane feels to fly, worked out from the design. Every flying style uses these numbers.
+  //  gMax    how hard it can pull (g): the body's strength, less for long skinny wings (they bend) and for a big load of fuel
+  //  rollT   seconds to build up a roll: long wings and heavy planes (engines out on the wings most of all) are slow to start and stop
+  //  pitch   how fast the nose answers (rad/s of climb angle, and degrees a second of wing angle); tau = how long it takes to settle
+  //  gamMax  the steepest climb the Simple style asks for: more thrust for the weight, steeper climb
+  //  bankMax how far the Simple style banks
+  //  turnK   arcade help in turns: strong, agile planes get more, and so do airliners, whose real turns take minutes
+  //  spool   seconds for the engine to answer the throttle: pistons are instant, big fans take a while
+  const SPOOL = { putt: 0.15, flat4: 0.25, turboprop: 0.8, fan: 1.3, turbojet: 1.0, bigfan: 2.6 };
+  function handlingOf(s, build) {
+    const cl = (v, a, b) => Math.max(a, Math.min(b, v)), n = s.E.n || 1;
+    const gMax = s.F.gLim * Math.min(1, Math.sqrt(9 / s.AR)) / (1 + 0.25 * s.fuelKg / s.empty), ag = gMax / 4.4; // ag: 1 = a normal trainer
+    const TW = thrust(s, 1, s.vStall * 1.3, 0) / (s.mtow * g);
+    // lf: wing area compared with a usual plane of this weight. More wing for the weight turns tighter. cf: the same idea for chord.
+    const mk = s.mtow / 640, lf = cl(43 * Math.pow(mk, 0.45) / (s.mtow / s.S), 0.4, 2.5), cf = cl(build.chord / (1.5 * Math.pow(mk, 0.25)), 0.4, 2.5);
+    const sw = Math.sin(s.sweep * Math.PI / 180);
+    return {
+      gMax, TW,
+      rollK: 0.28 * Math.pow(s.mtow / 900, -0.1) * Math.pow(ag, 0.8) * Math.pow(cf, -0.35) * (1 - 0.35 * sw) / build.span,
+      rollT: cl(0.2 * Math.pow(s.mtow / 900, 0.12) * Math.pow(build.span / 10, 1.1) * Math.pow(cf, 0.7) * (n === 4 ? 1.25 : n === 2 ? 1.1 : 1), 0.1, n === 4 ? 1.2 : 0.95),
+      gamRate: cl(11 * Math.pow(ag, 1.35), 6.5, 26) * Math.PI / 180,
+      gamMax: cl((12 + 45 * TW) * Math.min(1, Math.pow(ag, 1.1)), 12, 60) * Math.PI / 180,
+      aoaRate: cl(12 * Math.sqrt(s.pitchStab) * (1.12 - 0.24 * s.nose) * (1 - 0.25 * sw) * Math.pow(ag, 1.6), 4.5, 45),
+      tau: cl(1.2 / s.pitchStab * Math.pow(ag, -1.6), 0.32, 2),
+      bankMax: cl(Math.acos(1 / (1 + 0.11 * Math.pow(Math.max(0.5, gMax - 1), 1.4) * Math.pow(lf, lf < 1 ? 0.25 : 0.6))), 0.66, 1.22),
+      turnK: cl(1.35 + 0.21 * Math.max(0, gMax - 4.4) + 0.7 * Math.max(0, 3.4 - gMax), 1.35, 2.1) * cl(Math.pow(lf, lf < 1 ? 0.1 : 0.35), 0.75, 1.3),
+      level: 0.1 + 0.5 * sw, // swept wings roll themselves level again
+      spool: SPOOL[s.E.one ? s.E.one.id : s.E.id] || 0.3,
+    };
+  }
+  // Roll rate (rad/s) at speed v: ailerons bite harder the faster you fly, and long wings meet more air as they swing.
+  // Seconds for a 90° turn in the Simple style, at 2.2 × stall speed: rolling in, then turning.
+  function turnTime(s) { const h = s.hd, v = 2.2 * s.vStall; return h.bankMax / rollRate(s, v) * 0.6 + Math.PI / 2 * v / (g * Math.tan(h.bankMax) * h.turnK); }
+  function rollRate(s, v) { return Math.max(0.45, 4.5 * Math.tanh(s.hd.rollK * v / 4.5)); }
 
   // Drag in steady flight at lift coefficient CL: profile + induced + wave + the fuselage meeting the air at an angle.
   function aoaFor(s, CL) { return (CL / (s.clK || 1) - 0.25) / 0.0833; }
@@ -159,7 +195,10 @@
     const CD = s.CD0 + (c.gear === false ? 0 : s.gearCD) + s.k * CL * CL + cdWave(st.v, st.h, s.Mc) + (stalled ? 0.25 : 0);
     const ab = (c.aoa - s.inc) * Math.PI / 180;
     let L = q * s.S * CL, D = q * s.S * CD + q * s.sideA * Math.sin(ab) ** 2;
-    const th = st.fuel > 0 ? c.th : 0;
+    // the engine takes a moment to follow the throttle (st.rpm is where it really is, 0..1)
+    if (st.rpm === undefined) st.rpm = c.th;
+    st.rpm += (c.th - st.rpm) * (1 - Math.exp(-dt / s.hd.spool));
+    const th = st.fuel > 0 ? st.rpm : 0;
     const T = thrust(s, th, st.v, st.h);
     const ff = fuelFlow(s, th, st.v, st.h);
     st.fuel = Math.max(0, st.fuel - ff * dt);
@@ -180,10 +219,10 @@
         if (st.gam > Math.PI / 2) { st.gam = Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
         else if (st.gam < -Math.PI / 2) { st.gam = -Math.PI - st.gam; st.psi += Math.PI; c.bank = wrapPi(c.bank + Math.PI); }
         st.psi = wrapPi(st.psi);
-        st.psi += TURN_ASSIST * (L * Math.sin(c.bank)) / (m * st.v * cg) * dt;
+        st.psi += s.hd.turnK * (L * Math.sin(c.bank)) / (m * st.v * cg) * dt;
       } else {
         st.gam = Math.max(-1.3, Math.min(1.3, st.gam + dg * dt));
-        st.psi += TURN_ASSIST * (L * Math.sin(c.bank)) / (m * st.v) * dt;
+        st.psi += s.hd.turnK * (L * Math.sin(c.bank)) / (m * st.v) * dt;
       }
       st.h += st.v * Math.sin(st.gam) * dt;
     }
@@ -198,8 +237,6 @@
 
   // Wind: gets stronger with height, like the real jet stream. 'from' is the compass direction it blows FROM
   // (270 = a westerly, which blows toward the east). turb scales the bumps. The day's weather sets these.
-  // A little arcade help: planes turn 35% tighter than the lift alone would give, so turns feel crisp in a game.
-  const TURN_ASSIST = 1.35;
   const WIND = { on: true, base: 6, perKm: 1.8, max: 30, from: 270, turb: 1 };
   function wind(h) { return WIND.on ? Math.min(WIND.max, WIND.base + WIND.perKm * Math.max(0, h) / 1000) : 0; }
   // wind as east and north components (m/s), the way it pushes the plane over the ground
@@ -288,16 +325,21 @@
     if (c.trim === undefined) c.trim = level;
     c.trim += (level - c.trim) * Math.min(1, dt / 8);
     const trim = c.trim;
-    const cmd = elev >= 0 ? trim + elev * (A_STALL + 4 - trim) : trim + elev * (trim + 8);
-    const rate = Math.max(9, Math.min(20, 12 * Math.sqrt(s.pitchStab))) * dt;
+    // Fighters and airliners have flight computers: with speed to spare they stop just short of the stall.
+    // full back asks for the stall when slow; when fast, the plane's strength (g limit) is reached first
+    const hi = Math.max(trim + 0.5, Math.min(A_STALL + 4, aoaFor(s, s.hd.gMax * W / (q * s.S)), s.F.cls >= 4 && q * s.S * s.CLmax > 1.7 * W ? A_STALL - 0.5 : 99)), lo = Math.min(trim - 0.5, Math.max(-8, aoaFor(s, -0.45 * s.hd.gMax * W / (q * s.S))));
+    const cmd = elev >= 0 ? trim + elev * (hi - trim) : trim - elev * (lo - trim);
+    const rate = s.hd.aoaRate * dt;
     c.aoa += Math.max(-rate, Math.min(rate, cmd - c.aoa));
   }
   function pitchHold(s, st, c, gamCmd, dt) {
     const m = s.empty + st.fuel, q = Math.max(0.5 * rho(st.h) * st.v * st.v, 1), W = m * g;
-    const tau = Math.max(0.6, Math.min(2.2, 1.1 / s.pitchStab));
-    const L = (m * st.v * (gamCmd - st.gam) / tau + W * Math.cos(st.gam)) / Math.max(0.35, Math.cos(c.bank));
+    const L0 = (m * st.v * (gamCmd - st.gam) / s.hd.tau + W * Math.cos(st.gam)) / Math.max(0.35, Math.cos(c.bank));
+    // Changing direction never asks for more than 85 % of what the wing can give; only holding too steep a climb or bank while slow can stall it.
+    const hold = W * Math.cos(st.gam) / Math.max(0.35, Math.cos(c.bank)), top = Math.max(hold, 0.85 * s.CLmax * q * s.S);
+    const L = Math.max(-0.45 * s.hd.gMax * W, Math.min(s.hd.gMax * W, top, L0));
     const cmd = Math.max(-6, Math.min(A_STALL + 3, aoaFor(s, L / (q * s.S))));
-    const rate = 10 * dt;
+    const rate = s.hd.aoaRate * dt;
     c.aoa += Math.max(-rate, Math.min(rate, cmd - c.aoa));
   }
   function autopilot(s, st, c, hT, brg, dt) {
@@ -367,5 +409,5 @@
       roll: Math.round(s.roll), cost: s.cost,
     };
   }
-  globalThis.Phys = { engCount, TURBINE, aoaFor, cdWave, pitchHold, elevator, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
+  globalThis.Phys = { turnTime, rollRate, engCount, TURBINE, aoaFor, cdWave, pitchHold, elevator, topSpeed, climbRate, serviceCeiling, records, WIND, wind, windVec, windOn, planLegs, missionPlan, sound, autopilot, RUNWAY, takeoffRoll, g, rho, FUSELAGES, ENGINES, TANKS, AUTOPILOT, WING, wingStats, stats, thrust, fuelFlow, CLof, A_STALL, step, cruise, rangeEstimate, FUEL_KG_PER_L };
 })();
