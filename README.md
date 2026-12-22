@@ -213,6 +213,7 @@ To discourage guessing, a wrong answer holds the Next button for 3 seconds (6 se
 - **Start spots.** Planes starting at the same airport line up on the runway: three lanes across it, every 200 m back from the middle. Each new plane takes the first spot nobody is sitting on, so a whole class can start together.
 - **Collisions (Free fly only).** Fly into a classmate and it's a collision: back to the runway, no charge. A plane closing within 250 m ahead gives a "Traffic ahead" warning. Missions and ghost races fly through each other, so nobody can wreck someone else's paid flight. Planes taxiing slowly on the ground don't bump.
 - **Live map status.** Under the radar: "No classmates in the air" means the live link works and nobody else is flying. "Live map not connected (…)" means the browser couldn't reach Supabase Realtime, with the reason. "Not signed in to a class" means the game is running on this computer only.
+- **If the live map won't connect:** the Class tab shows "Live map: …" with the last messages from Supabase's live server, and the game retries by itself every few seconds. In Supabase, check **Realtime → Settings**: "Allow public access" must be on, because the game uses public channels named `bf-…` (one per class). Students must be signed in with the class code; the live map is off before sign-in.
 - supabase-js in `lib/` is version 2.121.0, which handles the new `sb_publishable_` keys for the live map.
 
 ## Testing multiplayer

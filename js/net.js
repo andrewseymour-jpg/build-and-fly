@@ -16,7 +16,7 @@ const clsKey = c => (c || 'open').toLowerCase().replace(/[^a-z0-9]+/g, '-').repl
 // (from lib/) for the live map of classmates.
 function supabaseNet() {
   const TOK = 'bf-token';
-  let token = null, me = null, chan = null, sb = null, peersCb = null, lastPresence = null;
+  let token = null, me = null, chan = null, sb = null, peersCb = null, lastPresence = null, joinGen = 0, retryT = 0, tries = 0;
   const base = C.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/rpc/';
   async function rpc(fn, args) {
     let r;
@@ -46,7 +46,7 @@ function supabaseNet() {
   // logging must never get in the way of playing
   const quiet = (fn, args) => { if (token) rpc(fn, Object.assign({ p_token: token }, args)).catch(e => { if (e.signedOut) api.onSignedOut && api.onSignedOut(); }); };
   const api = {
-    mode: 'supabase', uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
+    mode: 'supabase', liveLog: [], uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
     async init() {
       token = stored();
       if (!token) return api;
@@ -94,26 +94,44 @@ function supabaseNet() {
     changePassword(pw) { return rpc('bf_change_password', { p_token: token, p_password: pw }); },
     report() { return rpc('bf_report', { p_token: token }); },
     // ---- live map of classmates (Supabase Realtime presence) ----
+    // One channel per class. Each join gets a number, so messages from an older channel (closing after a new
+    // sign-in) can never overwrite the state of the current one. If the server closes or refuses the channel, it
+    // rejoins by itself after 2, 4, 8 … up to 30 seconds. The library's own log of what the server said is kept
+    // (api.liveLog) so the Class tab can show the reason.
     async joinClass(code, cb) {
       peersCb = cb;
+      if (!api.classCode) { api.live = { state: 'NOT_SIGNED_IN', err: '' }; return; } // joined again after sign-in
       try {
         if (!globalThis.supabase) await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'lib/supabase.js?v=2.121.0'; sc.onload = ok; sc.onerror = () => fail(new Error('no realtime')); document.head.appendChild(sc); });
-        if (!sb) sb = globalThis.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false } });
+        if (!sb) sb = globalThis.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false },
+          realtime: { logger: (kind, msg, data) => {
+            const txt = kind + ' ' + msg + (data && typeof data === 'object' ? ' ' + JSON.stringify(data).slice(0, 220) : data ? ' ' + String(data).slice(0, 220) : '');
+            if (/error|close|refused|unauthor|denied|reject|fail/i.test(txt) && !/heartbeat/i.test(txt)) { api.liveLog.push(new Date().toLocaleTimeString() + ' ' + txt); if (api.liveLog.length > 8) api.liveLog.shift(); }
+          } } });
       } catch (e) { api.live = { state: 'NO_LIBRARY', err: String(e && e.message || e) }; console.warn('Live map:', api.live); return; }
-      if (chan) { await sb.removeChannel(chan); chan = null; }
+      const gen = ++joinGen; clearTimeout(retryT);
+      if (chan) { const old = chan; chan = null; try { await sb.removeChannel(old); } catch (e) { } }
+      if (gen !== joinGen) return;
       api.live = { state: 'CONNECTING', err: '' };
       const name = 'bf-' + clsKey(api.classCode || code);
-      chan = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId } } });
+      const ch = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId } } }); chan = ch;
       const emit = () => {
-        const st = chan.presenceState(), out = [];
+        if (gen !== joinGen) return;
+        const st = ch.presenceState(), out = [];
         for (const key in st) { const meta = st[key][st[key].length - 1] || {}; out.push({ peer: key, isMe: key.startsWith(api.uid + ':'), sameTab: key === api.uid + ':' + tabId, presence: meta.p || {} }); }
         peersCb && peersCb(out);
       };
       // the live link's state, shown under the radar so a failed connection is visible instead of silent
-      chan.on('presence', { event: 'sync' }, emit).subscribe(async (status, err) => {
+      ch.on('presence', { event: 'sync' }, emit).subscribe(async (status, err) => {
+        if (gen !== joinGen) return; // an old channel closing: not news
         api.live = { state: status, err: err ? String(err.message || err) : '' };
-        if (status !== 'SUBSCRIBED') console.warn('Live map:', status, err || '');
-        if (status === 'SUBSCRIBED' && lastPresence) await chan.track({ p: lastPresence }).catch(e => { api.live = { state: 'TRACK_FAILED', err: String(e && e.message || e) }; });
+        if (status === 'SUBSCRIBED') { tries = 0; if (lastPresence) await ch.track({ p: lastPresence }).catch(e => { api.live = { state: 'TRACK_FAILED', err: String(e && e.message || e) }; }); return; }
+        console.warn('Live map:', status, err || '', api.liveLog.slice(-3));
+        if (/CLOSED|CHANNEL_ERROR|TIMED_OUT/.test(status)) {
+          clearTimeout(retryT); const wait = Math.min(30, 2 ** Math.min(5, ++tries)) * 1000;
+          api.live.retryIn = wait / 1000;
+          retryT = setTimeout(() => { if (gen === joinGen) api.joinClass(code, peersCb); }, wait);
+        }
       });
       api.online = true;
     },

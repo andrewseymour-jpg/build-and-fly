@@ -1300,7 +1300,8 @@ function renderClass() {
   const online = peers.filter(p => p.presence && p.presence.n).sort((a, b) => (b.presence.t ? 1 : 0) - (a.presence.t ? 1 : 0));
   const hasSave = NET.mode !== 'local' && netReady;
   if (hasSave) watchClassBoard();
-  let h = accountPanel() + leaderboardsPanel(hasSave) + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
+  const lv = NET.live, liveRow = NET.mode === 'supabase' && lv ? `<details class="liveDiag"${lv.state === 'SUBSCRIBED' ? '' : ' open'}><summary>Live map: <b>${lv.state === 'SUBSCRIBED' ? 'connected' : esc(lv.state.toLowerCase().replace(/_/g, ' '))}</b>${lv.err ? ' · ' + esc(lv.err) : ''}${lv.retryIn ? ' · trying again' : ''}</summary>${(NET.liveLog || []).length ? `<pre>${esc(NET.liveLog.join('\n'))}</pre>` : '<p class="dim">No messages from the live server.</p>'}<p class="dim">If this says closed or channel error, check Supabase → Realtime → Settings: "Allow public access" must be on (this game uses public channels named bf-…).</p></details>` : '';
+  let h = accountPanel() + leaderboardsPanel(hasSave) + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>${liveRow}
     ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${p.presence.t ? '<span class="tchTag">Teacher</span> ' : ''}${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (missionOf(p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
   const sum = summary();
   h += `<div class="panel"><h3>My report</h3><p class="dim" style="margin:4px 0 10px">Copy this into Google Classroom if your teacher asks for it.</p><pre id="report" style="white-space:pre-wrap;background:var(--deep);padding:10px;border-radius:10px;font-size:14px;margin:0 0 10px">${esc(reportText(sum))}</pre><button id="copyRep">Copy my report</button> <span id="copyMsg" class="dim"></span></div>`;
@@ -2236,7 +2237,7 @@ function radar() {
   ctx.restore();
   const lv = NET.live, liveBad = lv && lv.state !== 'SUBSCRIBED';
   $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying'
-    : liveBad ? (lv.state === 'CONNECTING' ? 'Live map: connecting…' : 'Live map not connected (' + lv.state.toLowerCase().replace(/_/g, ' ') + (lv.err ? ': ' + lv.err.slice(0, 60) : '') + ')')
+    : liveBad ? (lv.state === 'CONNECTING' ? 'Live map: connecting…' : 'Live map not connected (' + lv.state.toLowerCase().replace(/_/g, ' ') + (lv.err ? ': ' + lv.err.slice(0, 60) : '') + ')' + (lv.retryIn ? ', trying again' : '') + '. Details in the Class tab.')
     : NET.online ? 'No classmates in the air' : (NET.mode === 'local' ? 'Not signed in to a class: no live map' : '');
 }
 
