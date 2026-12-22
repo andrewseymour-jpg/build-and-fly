@@ -21,7 +21,7 @@ function supabaseNet() {
   async function rpc(fn, args) {
     let r;
     try {
-      r = await fetch(base + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey, Authorization: 'Bearer ' + C.supabaseAnonKey }, body: JSON.stringify(args || {}) });
+      r = await fetch(base + fn, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', apikey: C.supabaseAnonKey }, /^eyJ/.test(C.supabaseAnonKey) ? { Authorization: 'Bearer ' + C.supabaseAnonKey } : {}), body: JSON.stringify(args || {}) });
     } catch (e) { const er = new Error('Can\'t reach the class server. Check the internet connection.'); er.offline = true; throw er; }
     const txt = await r.text(); let body = null; try { body = txt ? JSON.parse(txt) : null; } catch (e) { }
     if (!r.ok) {
