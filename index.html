@@ -45,8 +45,9 @@ section.screen{display:none;padding:clamp(12px,2vw,24px);max-width:1400px;margin
 section.screen.on{display:block}
 /* hangar */
 #hangar.on{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
-#view{position:sticky;top:76px;align-self:start;display:grid;gap:12px}
-#stage{position:relative;height:min(52vh,460px);border-radius:4px;overflow:hidden;background:linear-gradient(#5fb4e8,#bfe6f7)}
+#view{position:sticky;top:76px;align-self:start;display:grid;gap:10px;grid-template-rows:auto auto auto minmax(0,1fr);max-height:calc(100vh - 92px)}
+#view .vpane{overflow:auto;min-height:150px;overscroll-behavior:contain;padding-right:2px}
+#stage{position:relative;height:clamp(220px,38vh,440px);border-radius:4px;overflow:hidden;background:linear-gradient(#5fb4e8,#bfe6f7)}
 #stage canvas{display:block;width:100%;height:100%}
 #stagehint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--ink);background:#ffffffb0;border-radius:6px;padding:2px 8px}
 .budget{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px 14px}
@@ -307,6 +308,14 @@ body:has(#fly.on) #guide{display:none}
 .maprow small{flex-basis:100%;color:var(--dim)}
 .maprow button small{flex-basis:auto;color:inherit;opacity:.75;margin-left:4px}
 #wxTint{position:absolute;inset:0;z-index:0;pointer-events:none}
+.vtabs{display:flex;gap:0;border-bottom:2px solid #141414;margin-top:4px}
+.vtabs button{flex:1;min-height:40px;border:0;border-radius:0;background:transparent;color:#141414;font:700 12.5px B612,sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:0 10px;border-bottom:4px solid transparent;margin-bottom:-2px}
+.vtabs button:hover{background:#0000000d}
+.vtabs button[aria-selected=true]{background:#141414;color:#f5c400;border-bottom-color:#f5c400}
+.vtabs button:focus-visible{outline:2px solid #1d5d95;outline-offset:-2px}
+.vpane[hidden]{display:none}
+.tchTag{display:inline-block;background:#1d5d95;color:#fff;font:700 10px B612,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:2px 6px;border-radius:2px;vertical-align:middle}
+#cloudFog{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0}
 #spotMap{position:fixed;inset:0;z-index:80;background:#03141ee6;display:grid;place-items:center}
 #spotMap[hidden]{display:none}
 .smBox{width:min(1100px,96vw);height:min(760px,94vh);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;background:var(--panel);border-radius:4px;padding:12px}
@@ -426,7 +435,13 @@ details.whyF .tip{margin-top:6px}
 .maprow .maperr{color:#ffb4a8;font-family:monospace;font-size:12px;word-break:break-word}
 .hud{position:absolute;color:#fff;font-family:B612,sans-serif;text-shadow:0 1px 2px #000a}
 .glass{background:#06283acc;border-radius:4px;padding:10px 12px;backdrop-filter:blur(3px)}
-#hTop{left:12px;top:12px;right:236px;display:grid;gap:6px;max-width:640px}
+#hTop{left:12px;top:12px;right:236px;display:grid;gap:6px;max-width:min(640px,calc(50vw - 130px))}
+#bigTimer{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:1px;padding:6px 18px 7px;background:#141414e6;border-top:4px solid #f5c400;border-radius:3px;box-shadow:0 6px 20px #0006;pointer-events:none;min-width:150px}
+#bigTimer[hidden]{display:none}
+#bigTimer .btL{font:700 10.5px B612,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#f5c400}
+#bigTimer .btT{font:700 34px/1.05 B612,sans-serif;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+#bigTimer .btS{font:400 12px B612,sans-serif;color:#bdbdbd;letter-spacing:.04em}
+.testNote{margin:8px 0 0;padding:8px 10px;background:#fff4c2;border-left:4px solid #f5c400;font-size:14px;color:#2b2a24}
 #hTop .title{font-size:24px;font-weight:700}
 #prog{height:12px;border-radius:6px;background:#ffffff30;position:relative}
 #prog i{position:absolute;inset:0 auto 0 0;background:var(--sun);border-radius:6px}
@@ -477,7 +492,7 @@ details.whyF .tip{margin-top:6px}
 .res{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 #dbChart{width:100%;height:150px;background:var(--deep);border-radius:4px}
 .row2{display:flex;gap:10px;flex-wrap:wrap}
-@media (max-width:900px){#hangar.on,#school.on,#missions.on{grid-template-columns:minmax(0,1fr)}#view{position:static}#stage{height:300px}#forces{display:none}#keys{display:none}#hTop{right:12px;top:240px}#radarBox{width:164px}#radar{width:140px;height:140px}}
+@media (max-width:900px){#hangar.on,#school.on,#missions.on{grid-template-columns:minmax(0,1fr)}#view{position:static;max-height:none}#view .vpane{overflow:visible}#stage{height:300px}#forces{display:none}#keys{display:none}#hTop{right:12px;top:240px}#radarBox{width:164px}#radar{width:140px;height:140px}}
 @media (prefers-reduced-motion:reduce){#bonus.pop{animation:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -506,10 +521,14 @@ details.whyF .tip{margin-top:6px}
       <div class="meter"><i id="costBar"></i></div>
       <div id="problems" class="dim" style="font-size:14px"></div>
     </div>
-    <div class="reach" id="reach"></div>
-    <div class="stats" id="stats"></div>
-    <div class="recstrip" id="recStrip"></div>
-    <div class="recstrip" id="compare"></div>
+    <div class="vtabs" role="tablist" aria-label="About this design">
+      <button role="tab" data-vt="plane" id="vtPlane" aria-controls="vpPlane">This plane</button>
+      <button role="tab" data-vt="compare" id="vtCompare" aria-controls="vpCompare">Compare</button>
+      <button role="tab" data-vt="chall" id="vtChall" aria-controls="vpChall">Challenges</button>
+    </div>
+    <div class="vpane" id="vpPlane" role="tabpanel" aria-labelledby="vtPlane"><div class="reach" id="reach"></div><div class="stats" id="stats"></div></div>
+    <div class="vpane" id="vpCompare" role="tabpanel" aria-labelledby="vtCompare"><div class="recstrip" id="compare"></div></div>
+    <div class="vpane" id="vpChall" role="tabpanel" aria-labelledby="vtChall"><div class="recstrip" id="recStrip"></div></div>
   </div>
   <div class="parts" id="parts"></div>
 </section>
@@ -544,7 +563,8 @@ details.whyF .tip{margin-top:6px}
 </section>
 
 <div id="fly">
-  <div id="cesium" hidden></div><div id="wxTint"></div><div id="cesCredit" hidden></div>
+  <div id="cesium" hidden></div><div id="wxTint"></div><div id="cloudFog"></div><div id="cesCredit" hidden></div>
+  <div class="hud" id="bigTimer" hidden aria-live="off"></div>
   <div class="hud glass" id="hTop"><div class="title" id="hTitle"></div><div id="prog"><i></i></div><div class="row" id="hRow"></div></div>
   <div class="hud glass" id="radarBox"><canvas id="radar" width="376" height="376"></canvas><div class="row"><span id="rRange">200 km</span><button id="rZoom">Zoom</button></div><div id="rPeers" style="font-family:Barlow;font-size:13px"></div></div>
   <div class="hud glass" id="inst">
@@ -650,16 +670,16 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-22a"></script>
-<script src="js/net.js?v=2026-12-22a"></script>
-<script src="js/terrain.js?v=2026-12-22a"></script>
-<script src="js/geo.js?v=2026-12-22a"></script>
-<script src="js/physics.js?v=2026-12-22a"></script>
-<script src="js/questions.js?v=2026-12-22a"></script>
-<script src="js/models.js?v=2026-12-22a"></script>
-<script src="js/sound.js?v=2026-12-22a"></script>
-<script src="js/tunnel.js?v=2026-12-22a"></script>
-<script src="js/testpanel.js?v=2026-12-22a"></script>
-<script src="js/main.js?v=2026-12-22a"></script>
+<script src="js/config.js?v=2026-12-22c"></script>
+<script src="js/net.js?v=2026-12-22c"></script>
+<script src="js/terrain.js?v=2026-12-22c"></script>
+<script src="js/geo.js?v=2026-12-22c"></script>
+<script src="js/physics.js?v=2026-12-22c"></script>
+<script src="js/questions.js?v=2026-12-22c"></script>
+<script src="js/models.js?v=2026-12-22c"></script>
+<script src="js/sound.js?v=2026-12-22c"></script>
+<script src="js/tunnel.js?v=2026-12-22c"></script>
+<script src="js/testpanel.js?v=2026-12-22c"></script>
+<script src="js/main.js?v=2026-12-22c"></script>
 </body>
 </html>

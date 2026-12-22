@@ -76,11 +76,32 @@
     outer.userData.hinge = hinge; return outer;
   }
   // Faceted body of revolution along Z from a profile [[r, z], ...] (z forward = negative).
-  function lathe(profile, segs, m) {
+  // Open ends are closed with flat caps (front cap / back cap materials, default the body's), so you can never
+  // look into a tube and see straight through it. Returns the body mesh; caps are its children.
+  function lathe(profile, segs, m, capF, capB) {
     const pts = profile.map(([r, z]) => new T.Vector2(Math.max(0.001, r), z));
     const geo = new T.LatheGeometry(pts, segs);
     geo.rotateX(Math.PI / 2);
-    return new T.Mesh(geo, m);
+    const mesh = new T.Mesh(geo, m);
+    const cap = (r, z, back, cm) => {
+      if (r < 0.03) return;
+      const cg = new T.CircleGeometry(r, segs); cg.rotateZ(-Math.PI / 2); if (!back) cg.rotateY(Math.PI);
+      const c = new T.Mesh(cg, cm || m); c.position.z = z + (back ? -0.002 : 0.002); mesh.add(c); (mesh.userData.caps = mesh.userData.caps || []).push(c);
+    };
+    const [r0, z0] = profile[0], [r1, z1] = profile[profile.length - 1];
+    cap(r0, z0, false, capF); cap(r1, z1, true, capB);
+    return mesh;
+  }
+  // A jet's exhaust: a soft orange outer flame, a bright core and, near full power, shock diamonds and a hot nozzle.
+  // Flame cones are built with their base at z = 0 (the nozzle), pointing back (+z), so scaling z stretches them.
+  function exhaust(r) {
+    const add = { transparent: true, blending: T.AdditiveBlending, depthWrite: false };
+    const cone = (rad, h, col, op) => { const geo = new T.ConeGeometry(rad, h, 8, 1, true); geo.translate(0, h / 2, 0); geo.rotateX(Math.PI / 2); return new T.Mesh(geo, new T.MeshBasicMaterial(Object.assign({ color: col, opacity: op, side: T.DoubleSide }, add))); };
+    const grp = new T.Group(), outer = cone(r * 0.95, r * 7, 0xff7a1a, 0.75), core = cone(r * 0.55, r * 4, 0xfff0b0, 0.95), dia = [];
+    grp.add(outer, core);
+    for (let i = 0; i < 4; i++) { const d = new T.Mesh(new T.OctahedronGeometry(r * 0.42, 0), new T.MeshBasicMaterial(Object.assign({ color: 0xbfe3ff, opacity: 0.8 }, add))); d.scale.z = 1.6; d.position.z = r * (1.6 + i * 1.5); grp.add(d); dia.push(d); }
+    grp.userData = { outer, core, dia, r };
+    return grp;
   }
 
   function plane(build, opts) {
@@ -100,7 +121,7 @@
     const prof = F.id === 'fighter'
       ? [[0.02 + R * 0.5 * (1 - nose) ** 2, nz], [R * 0.55, -L * 0.36], [R, -L * 0.12], [R, L * 0.25], [R * 0.85, L * 0.45], [R * 0.75, L / 2]]
       : [[jet ? 0.02 + R * 0.6 * (1 - nose) ** 2 : R * 0.55, nz], [R * 0.85, -L * 0.38], [R, -L * 0.2], [R * 0.9, L * 0.05], [R * 0.45, L * 0.38], [R * 0.2, L / 2]];
-    g.add(lathe(prof, segs, main));
+    g.add(lathe(prof, segs, main, main, dark));
     // Canopy
     const can = new T.Mesh(new T.SphereGeometry(1, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), glass);
     can.scale.set(R * 0.75, R * 0.8, L * (F.id === 'pod' ? 0.2 : 0.16));
@@ -145,7 +166,7 @@
     g.userData.ctl = ctl; g.userData.ctlS = { r: 0, p: 0, y: 0 };
 
     // Engines
-    g.userData.spinners = []; g.userData.flames = [];
+    g.userData.spinners = []; g.userData.flames = []; g.userData.jets = [];
     if (!jet) {
       const big = E.id === 'turboprop';
       const sl = 0.2 + 0.8 * nose; // propeller planes: the spinner goes from a flat cap to a long pointed cone
@@ -166,15 +187,19 @@
       }
     } else if (E.id === 'fan') {
       for (const sx of [-1, 1]) {
-        const nac = lathe([[0.42, -1.1], [0.5, -0.8], [0.48, 0.6], [0.32, 1.1]], 8, metal);
-        nac.position.set(sx * (R + 0.55), R * 0.35, L * 0.22); g.add(nac);
-        const intake = new T.Mesh(new T.CircleGeometry(0.4, 8), dark); intake.position.set(sx * (R + 0.55), R * 0.35, L * 0.22 - 1.11); intake.rotation.y = Math.PI; g.add(intake);
-        const fl = new T.Mesh(new T.ConeGeometry(0.3, 1.2, 6), glow); fl.rotation.x = Math.PI / 2; fl.position.set(sx * (R + 0.55), R * 0.35, L * 0.22 + 1.6); g.add(fl); g.userData.flames.push(fl);
-        const py = new T.Mesh(new T.BoxGeometry(0.5, 0.15, 0.9), main); py.position.set(sx * (R + 0.2), R * 0.35, L * 0.22); g.add(py);
+        // a closed pod: dark fan face in front, a nozzle that glows at the back, and a pylon into the body
+        const hot = new T.MeshBasicMaterial({ color: 0x2a1a12 });
+        const nac = lathe([[0.42, -1.1], [0.5, -0.8], [0.48, 0.6], [0.32, 1.1]], 8, metal, dark, hot);
+        const nx = sx * (R + 0.55), ny = R * 0.35, nzc = L * 0.22;
+        nac.position.set(nx, ny, nzc); g.add(nac);
+        const hub = new T.Mesh(new T.ConeGeometry(0.16, 0.3, 6), metal); hub.rotation.x = -Math.PI / 2; hub.position.set(nx, ny, nzc - 1.12); g.add(hub);
+        const ex = exhaust(0.3); ex.position.set(nx, ny, nzc + 1.1); g.add(ex); g.userData.jets.push({ ex, hot });
+        const py = new T.Mesh(new T.BoxGeometry(0.62, 0.15, 0.9), main); py.position.set(sx * (R + 0.2), ny, nzc); g.add(py);
       }
     } else {
-      const noz = lathe([[R * 0.75, -0.2], [R * 0.7, 0.6], [R * 0.55, 1.0]], 8, metal); noz.position.z = L / 2; g.add(noz);
-      const fl = new T.Mesh(new T.ConeGeometry(R * 0.5, 3.5, 7), glow); fl.rotation.x = Math.PI / 2; fl.position.z = L / 2 + 2.6; g.add(fl); g.userData.flames.push(fl);
+      const hot = new T.MeshBasicMaterial({ color: 0x2a1a12 });
+      const noz = lathe([[R * 0.75, -0.2], [R * 0.7, 0.6], [R * 0.55, 1.0]], 8, metal, null, hot); noz.position.z = L / 2; g.add(noz);
+      const ex = exhaust(R * 0.5); ex.position.z = L / 2 + 1.0; g.add(ex); g.userData.jets.push({ ex, hot });
       for (const sx of [-1, 1]) { const ik = new T.Mesh(new T.BoxGeometry(0.45, 0.7, 2.2), dark); ik.position.set(sx * R * 1.05, 0, -L * 0.12); g.add(ik); }
     }
 
@@ -193,16 +218,28 @@
     // Autopilot: a little antenna on the spine
     if (build.ap) { const an = new T.Mesh(new T.ConeGeometry(0.08, 0.8, 4), dark); an.position.set(0, R + 0.35, L * 0.05); g.add(an); }
 
-    // Landing gear: each leg hangs from a hinge so it can fold up (nose leg forward, main legs inward)
+    // Landing gear: each leg hangs from a hinge on the body or under the wing, so it can fold up (nose leg forward,
+    // main legs inward). The strut runs from that hinge straight to the wheel's axle, so nothing floats.
     const gear = new T.Group(), tire = mat(0x1d2226), strut = metal, legs = [];
-    const wheel = (x, z, r, len, fold) => {
-      const leg = new T.Group(); leg.position.set(x, -R + 0.1, z); leg.userData.fold = fold; gear.add(leg); legs.push(leg);
-      const s = new T.Mesh(new T.BoxGeometry(0.12, len, 0.12), strut); s.position.set(0, -len / 2, 0); leg.add(s);
-      const w = new T.Mesh(new T.CylinderGeometry(r, r, r * 0.7, 8), tire); w.rotation.z = Math.PI / 2; w.position.set(0, -len - r * 0.4 - 0.1, 0); leg.add(w);
-    };
     const gl = F.id === 'fighter' ? 0.9 : 0.55, wr = F.id === 'fighter' ? 0.4 : 0.3;
-    wheel(0, -L * 0.33, wr * 0.85, gl, 'nose');
-    for (const sx of [-1, 1]) wheel(sx * Math.max(R * 1.3, 1.1), L * 0.05, wr, gl, sx);
+    const hubY = -R - gl - wr * 0.4; // the same wheel height as before, so planes still sit on the ground the same way
+    const rAt = z => { for (let i = 1; i < prof.length; i++) { const [ra, za] = prof[i - 1], [rb, zb] = prof[i]; if (z <= zb) return ra + (rb - ra) * Math.max(0, (z - za) / Math.max(1e-6, zb - za)); } return prof[prof.length - 1][0]; };
+    const wheel = (top, hub, r, fold) => {
+      const leg = new T.Group(); leg.position.set(top[0], top[1], top[2]); leg.userData.fold = fold; gear.add(leg); legs.push(leg);
+      const dx = hub[0] - top[0], dy = hub[1] - top[1], len = Math.hypot(dx, dy);
+      const s = new T.Mesh(new T.BoxGeometry(0.13, len, 0.13), strut); s.position.set(dx / 2, dy / 2, 0); s.rotation.z = Math.atan2(dx, -dy); leg.add(s);
+      const ax = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, r * 0.9, 5), strut); ax.rotation.z = Math.PI / 2; ax.position.set(dx, dy, 0); leg.add(ax);
+      const w = new T.Mesh(new T.CylinderGeometry(r, r, r * 0.7, 8), tire); w.rotation.z = Math.PI / 2; w.position.set(dx, dy, 0); leg.add(w);
+      const hubcap = new T.Mesh(new T.CylinderGeometry(r * 0.45, r * 0.45, r * 0.72, 6), strut); hubcap.rotation.z = Math.PI / 2; hubcap.position.set(dx, dy, 0); leg.add(hubcap);
+    };
+    const zn = -L * 0.33; wheel([0, -rAt(zn) * 0.6, zn], [0, hubY, zn], wr * 0.85, 'nose');
+    const lowWing = wingY < 0, wx = Math.min(Math.max(R * 1.3, 1.1), b / 2 * 0.6);
+    const zm = lowWing ? wingZ + c * 0.15 : L * 0.05;
+    for (const sx of [-1, 1]) {
+      // low wing: the leg comes straight out of the wing; high wing: it angles out from the bottom of the body
+      const top = lowWing ? [sx * wx, wingY, zm] : [sx * rAt(zm) * 0.5, -rAt(zm) * 0.75, zm];
+      wheel(top, [sx * wx, hubY, zm], wr, sx);
+    }
     g.add(gear); g.userData.gear = gear; g.userData.legs = legs; g.userData.retracts = jet || E.id === 'turboprop';
     g.traverse(o => { if (o.isMesh) { o.castShadow = !!opts.shadows; } });
     // how far the lowest wheel sits below the model's origin, so callers can put it on the ground
@@ -229,6 +266,20 @@
     for (const s of g.userData.strobes || []) s.visible = s.userData.beacon ? (t % 1.2) < 0.5 : (t % 1.6) < 0.08 || ((t % 1.6) > 0.2 && (t % 1.6) < 0.26);
     for (const p of g.userData.spinners || []) p.rotation.z = t * (8 + 50 * th);
     for (const f of g.userData.flames || []) { const s = 0.15 + th * (0.9 + 0.15 * Math.sin(t * 40)); f.scale.set(1, s, 1); f.visible = th > 0.02; }
+    // jets: the flame grows with throttle; above about 85 % it goes to full burn: a long white-hot core, a wider,
+    // flickering outer flame, blue shock diamonds and a glowing nozzle
+    jets(g, t, th);
+  }
+  function jets(g, t, th) {
+    for (const j of g.userData.jets || []) {
+      const u = j.ex.userData, burn = Math.max(0, (th - 0.85) / 0.15), fl = 1 + 0.08 * Math.sin(t * 47) + 0.05 * Math.sin(t * 83 + 1.3);
+      j.ex.visible = th > 0.02;
+      const len = (0.25 + 0.75 * th + 0.9 * burn) * fl, wid = 0.75 + 0.25 * th + 0.25 * burn;
+      u.outer.scale.set(wid, wid, len); u.core.scale.set(wid * (0.9 + 0.2 * burn), wid * (0.9 + 0.2 * burn), len * (0.8 + 0.5 * burn));
+      u.outer.material.opacity = 0.35 + 0.4 * th; u.core.material.color.setHSL(0.12 - 0.04 * burn, 1, 0.75 + 0.2 * burn);
+      u.dia.forEach((d, i) => { d.visible = burn > 0.05; d.material.opacity = burn * (0.85 - i * 0.17) * fl; d.position.z = u.r * (1.6 + i * 1.5) * (0.8 + 0.4 * burn); });
+      j.hot.color.setRGB(0.16 + 0.84 * th * (0.55 + 0.45 * burn), 0.1 + 0.4 * th * (0.3 + 0.7 * burn), 0.07 + 0.2 * burn);
+    }
   }
 
   // ---- Scenery ----
@@ -366,5 +417,5 @@
     return m;
   }
 
-  globalThis.Models = { PAINTS, plane, animate, setGear, ring, hillGeo, cloudGeo, city, airport, treeGeo, forestGeo, wallGeo, roofGeo, boatGeo, turbineGeo, rotorGeo, lighthouse, windsock, mergeGeos, beacon, label, sky, mat };
+  globalThis.Models = { PAINTS, plane, animate, jets, setGear, ring, hillGeo, cloudGeo, city, airport, treeGeo, forestGeo, wallGeo, roofGeo, boatGeo, turbineGeo, rotorGeo, lighthouse, windsock, mergeGeos, beacon, label, sky, mat };
 })();

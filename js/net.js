@@ -97,10 +97,11 @@ function supabaseNet() {
     async joinClass(code, cb) {
       peersCb = cb;
       try {
-        if (!globalThis.supabase) await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'lib/supabase.js'; sc.onload = ok; sc.onerror = () => fail(new Error('no realtime')); document.head.appendChild(sc); });
+        if (!globalThis.supabase) await new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = 'lib/supabase.js?v=2.121.0'; sc.onload = ok; sc.onerror = () => fail(new Error('no realtime')); document.head.appendChild(sc); });
         if (!sb) sb = globalThis.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false } });
-      } catch (e) { return; }
+      } catch (e) { api.live = { state: 'NO_LIBRARY', err: String(e && e.message || e) }; console.warn('Live map:', api.live); return; }
       if (chan) { await sb.removeChannel(chan); chan = null; }
+      api.live = { state: 'CONNECTING', err: '' };
       const name = 'bf-' + clsKey(api.classCode || code);
       chan = sb.channel(name, { config: { presence: { key: api.uid + ':' + tabId } } });
       const emit = () => {
@@ -108,7 +109,12 @@ function supabaseNet() {
         for (const key in st) { const meta = st[key][st[key].length - 1] || {}; out.push({ peer: key, isMe: key.startsWith(api.uid + ':'), sameTab: key === api.uid + ':' + tabId, presence: meta.p || {} }); }
         peersCb && peersCb(out);
       };
-      chan.on('presence', { event: 'sync' }, emit).subscribe(async status => { if (status === 'SUBSCRIBED' && lastPresence) await chan.track({ p: lastPresence }); });
+      // the live link's state, shown under the radar so a failed connection is visible instead of silent
+      chan.on('presence', { event: 'sync' }, emit).subscribe(async (status, err) => {
+        api.live = { state: status, err: err ? String(err.message || err) : '' };
+        if (status !== 'SUBSCRIBED') console.warn('Live map:', status, err || '');
+        if (status === 'SUBSCRIBED' && lastPresence) await chan.track({ p: lastPresence }).catch(e => { api.live = { state: 'TRACK_FAILED', err: String(e && e.message || e) }; });
+      });
       api.online = true;
     },
     presence(p) { lastPresence = p; if (chan) chan.track({ p }).catch(() => { }); },

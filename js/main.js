@@ -199,7 +199,7 @@ function sendPresence(force) {
   if (!NET.online) return;
   const now = performance.now(), gap = NET.mode === 'supabase' ? (CFG.presenceSeconds || 2) * 1000 : 400;
   if (!force && now - lastPres < gap) return; lastPres = now;
-  const p = { n: G.name.slice(0, 40), b: G.build, s: screen };
+  const p = { n: G.name.slice(0, 40), b: G.build, s: screen }; if (isTeacher()) p.t = 1; // the teacher shows up to the class like everyone else, marked as the teacher
   if (F && F.live) { const st = F.st; p.f = { x: Math.round(st.x), y: Math.round(st.y), h: Math.round(st.h), p: +st.psi.toFixed(3), g: +st.gam.toFixed(3), k: +F.c.bank.toFixed(2), v: Math.round(st.v), gx: +((st.gx || 0)).toFixed(1), gy: +((st.gy || 0)).toFixed(1), m: F.m.id, th: +F.c.th.toFixed(2), gd: F.c.gear === false ? 0 : 1 }; }
   else p.f = null;
   NET.presence(p);
@@ -1034,7 +1034,7 @@ function renderMissions() {
   const detail = `<div class="dsel"><div class="dselH"><span class="dcode">${codes[sm.id]}</span><h3>${esc(sm.name)}</h3><span class="dst ${stat(sm)[1]}">${sst}</span></div>
     <p class="droute">${sm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(sm.km).toLocaleString()} km</p><p>${esc(sm.blurb)}</p>
     ${open ? `<p class="st ${done ? 'ok' : ''}">${done ? (sm.hop ? 'Done' : 'Completed') : 'First finish pays ' + money(sm.hop ? HOP_BONUS : MISSION_BONUS)}${r ? ' · ' + (r.ok ? (sm.hop ? '' : 'Your plane should make it: ') + esc(r.text) : 'Your plane: ' + esc(r.text)) : ''}${times ? ' · ' + times : ''}</p>
-    <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
+    <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>${s.problems.length ? ` <button data-testfly="${AIR[sm.legs[0]].id}">Test it in Free fly</button><p class="dim" style="margin:6px 0 0">This design can't fly the mission yet (${esc(s.problems[0])}). A test flight costs nothing: see what happens, then fix it in the Hangar.</p>` : ''}` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
   const wx = missionWx(sm), dp = missionDepart(sm), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>${codes[sm.id]} today: take off ${hhmm(dp.h)} (${esc(dp.name.toLowerCase())}).</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">Every flight has its own weather and time, and they change each day. The arrow shows where the wind blows to.</small></span></div>`;
   $('msel').innerHTML = detail + wxRow;
   $('mlist').innerHTML = board + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
@@ -1045,11 +1045,11 @@ function renderMissions() {
 // ---------- Free fly: its own tab ----------
 function renderFree() {
   renderTop();
-  const sF = P.stats(G.build), canFree = !sF.problems.length;
+  const sF = P.stats(G.build), canFree = true, testOnly = sF.problems.length > 0; // any design can be test flown, even one that won't fly: finding out why is part of the learning
   const here = id => peers.filter(pr => pr.presence && pr.presence.f && pr.presence.f.m === 'free' && !(pr.isMe && pr.sameTab) && nearestAir(pr.presence.f.x, pr.presence.f.y).id === id).length;
   const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record, or pick the same airport as your friends to fly together.${sF.cost > budget() ? ' <b>Test flights work even before you can afford the plane.</b>' : ''}</p>
     <div class="chips freeAirs">${Object.values(AIR).map(a => { const n = here(a.id); return `<button class="go" data-free="${a.id}" ${canFree ? '' : 'disabled'}>${esc(a.name)}${n ? ` <small>· ${n} flying</small>` : ''}</button>`; }).join('')}</div>
-    <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}${canFree ? '' : ' · ' + esc(sF.problems[0])}</span></div></div>`;
+    <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}</span>${testOnly ? `<p class="testNote"><b>Test flight.</b> The Hangar says: ${esc(sF.problems[0])} Try it anyway and see what happens. Test flights of a design with a problem don't count for records.</p>` : ''}</div></div>`;
   const sp = getSpot(), spA = sp ? nearestAir(spotXY(sp).x, spotXY(sp).y) : null;
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
@@ -1065,6 +1065,7 @@ function listClick(e) {
   const mt = e.target.closest('[data-mt]'); if (mt) { mTab = mt.dataset.mt; try { localStorage.setItem('bf-mtab', mTab); } catch (er) { } return renderMissions(); }
   const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return openBrief(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
+  const tf = e.target.closest('[data-testfly]'); if (tf) return startFree(tf.dataset.testfly);
   if (e.target.closest('[data-spot]')) return openSpotMap();
   const g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto);
   const c = e.target.closest('.mission[data-m],.drow[data-m]'); if (c) { selMission = c.dataset.m; renderMissions(); }
@@ -1101,7 +1102,7 @@ function flyRec(id, v) {
   F.recDirty = true;
 }
 function flyTrack(st, dt) {
-  if (DEMO || !F.sp) return;
+  if (DEMO || !F.sp || F.test) return; // a test flight of a design with a problem sets no records
   if (st.gam > -0.035) { F.sp.t += dt; F.sp.min = Math.min(F.sp.min, st.v); if (F.sp.t >= 5) { flyRec('fspeed', F.sp.min * 3.6); F.sp.t = 0; F.sp.min = Infinity; } }
   else { F.sp.t = 0; F.sp.min = Infinity; }
   flyRec('falt', st.h);
@@ -1296,11 +1297,11 @@ function insightPanel() {
 function renderClass() {
   renderTop();
   const box = $('classBox');
-  const online = peers.filter(p => p.presence && p.presence.n);
+  const online = peers.filter(p => p.presence && p.presence.n).sort((a, b) => (b.presence.t ? 1 : 0) - (a.presence.t ? 1 : 0));
   const hasSave = NET.mode !== 'local' && netReady;
   if (hasSave) watchClassBoard();
   let h = accountPanel() + leaderboardsPanel(hasSave) + (isTeacher() && NET.classLogin && netReady ? insightPanel() + rosterPanel() : '') + `<div class="panel"><h2 style="margin-bottom:6px">Your class</h2><p class="dim" style="margin:0">${NET.online ? online.length + ' pilot' + (online.length === 1 ? '' : 's') + ' online in ' + esc(G.cls || 'the open room') + '.' : 'Classmates appear here when the game is opened from your class link.'}</p>
-    ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (MISSIONS.find(m => m.id === p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
+    ${online.length ? `<div class="chips" style="margin-top:10px">${online.map(p => `<span class="card" style="cursor:default"><strong>${p.presence.t ? '<span class="tchTag">Teacher</span> ' : ''}${esc(p.presence.n)}${p.isMe && p.sameTab ? ' (you)' : ''}</strong><small>${p.presence.f ? 'Flying ' + esc(p.presence.f.m === 'free' ? 'free fly' : (missionOf(p.presence.f.m) || {}).name || '') : 'In the ' + esc(p.presence.s || 'hangar')}</small></span>`).join('')}</div>` : ''}</div>`;
   const sum = summary();
   h += `<div class="panel"><h3>My report</h3><p class="dim" style="margin:4px 0 10px">Copy this into Google Classroom if your teacher asks for it.</p><pre id="report" style="white-space:pre-wrap;background:var(--deep);padding:10px;border-radius:10px;font-size:14px;margin:0 0 10px">${esc(reportText(sum))}</pre><button id="copyRep">Copy my report</button> <span id="copyMsg" class="dim"></span></div>`;
   if (isTeacher() && hasSave) {
@@ -1386,7 +1387,7 @@ function buildWorld() {
   seed = 4242;
   for (let i = 0; i < cloudN; i++) { const s = 600 + rnd() * 1800; dummy.position.set(x0 + rnd() * gw, 1600 + rnd() * 2600, -(y0 + rnd() * gh)); dummy.scale.set(s * 1.4, s * 0.7, s); dummy.rotation.y = rnd() * 6; dummy.updateMatrix(); clouds.setMatrixAt(i, dummy.matrix); }
   sc.add(clouds);
-  W3.clouds = { mesh: clouds, hidden: new Set(), t: 0, list: Array.from({ length: cloudN }, (_, i) => { const m = new T.Matrix4(); clouds.getMatrixAt(i, m); const p = new T.Vector3().setFromMatrixPosition(m); const sx = new T.Vector3().setFromMatrixColumn(m, 0).length(); return { m, p, r: sx * 1.6 }; }) };
+  W3.clouds = { mesh: clouds, hidden: new Set(), t: 0, list: Array.from({ length: cloudN }, (_, i) => { const m = new T.Matrix4(); clouds.getMatrixAt(i, m); const p = new T.Vector3().setFromMatrixPosition(m); const sx = new T.Vector3().setFromMatrixColumn(m, 0).length(); return { m, inv: m.clone().invert(), p, r: sx * 1.6 }; }) };
   // airports, towns and labels
   Object.values(AIR).forEach(a => { const ap = M.airport(a.rw); ap.position.set(a.x, 0, -a.y); sc.add(ap); W3.flat.push(ap); W3.airports.push(ap); const lb = M.label(a.name + ' ' + a.code, '#ffffff', '#c2187fcc'); lb.position.set(a.x, 900, -a.y); lb.userData.air = a; sc.add(lb); W3.labels.push(lb); });
   buildDetail(sc, isLand, x0, y0, gw, gh);
@@ -1507,13 +1508,41 @@ function buildCourse(a, psi, base) {
   return pts;
 }
 function startFree(id) {
-  const s = P.stats(G.build); if (s.problems.length) return;
   freeAir = AIR[id] ? id : 'HFX';
   startFlight('free');
 }
+// Collisions with classmates, in Free fly only (missions and ghost races fly through each other, so nobody can
+// wreck someone else's paid flight). Each computer checks against the other plane where it shows it on screen.
+// A hit sends you back to the runway, like any free-fly crash; a plane closing within 250 m ahead gets a warning.
+function checkCollide(pr, o, f) {
+  if (!F.live || F.paused || F.respawnT > F.t) return;
+  const st = F.st, ox = o.pos.x, oh = o.pos.y - (o.model.userData.lift || 1.5), oy = -o.pos.z;
+  const dx = ox - st.x, dy = oy - st.y, dh = oh - st.h, d = Math.hypot(dx, dy, dh);
+  const theirSpan = +((pr.presence.b || {}).span) || 8, reach = 0.45 * (F.s.b || G.build.span || 8) + 0.45 * theirSpan + 1.5;
+  const slow = st.onGround && st.v < 6 && (f.v || 0) < 6; // parked or taxiing slowly: no bump
+  if (d < reach && Math.abs(dh) < 4 + reach * 0.25 && !slow) {
+    F.respawnT = F.t + 4;
+    respawnFree((st.onGround ? 'Collision with ' : 'Mid-air collision with ') + (pr.presence.t ? 'the teacher' : (pr.presence.n || 'a classmate')) + '! In free fly it costs nothing: back to the runway. Real pilots keep a lookout and give other planes plenty of room.');
+    return;
+  }
+  const ahead = (dx * Math.sin(st.psi) + dy * Math.cos(st.psi)) / Math.max(1, d);
+  if (!st.onGround && d < 250 && ahead > 0.7 && (!F.trafficT || F.t - F.trafficT > 12)) { F.trafficT = F.t; showWarn('amb', 'Traffic ahead: ' + (pr.presence.t ? 'the teacher' : (pr.presence.n || 'a classmate')) + ', ' + Math.round(d) + ' m. Turn away!', 3); }
+}
+// Where on the runway to start: a grid of spots (three lanes across the runway, every 200 m back from the middle).
+// The first spot no classmate's plane is sitting on (within 45 m) is used, so a class starting together lines up
+// along the runway instead of piling into one place. If every spot is taken, a random place on the runway.
+function spawnSpot(a) {
+  const others = peers.filter(pr => pr.presence && pr.presence.f && !(pr.isMe && pr.sameTab) && typeof pr.presence.f.x === 'number').map(pr => pr.presence.f);
+  const at = (along, across) => ({ x: a.x + along * Math.sin(a.rw) + across * Math.cos(a.rw), y: a.y + along * Math.cos(a.rw) - across * Math.sin(a.rw) });
+  for (let i = 0; i < 5; i++) for (const across of [0, -26, 26]) {
+    const q = at(-i * 200, across);
+    if (!others.some(f => Math.hypot(f.x - q.x, f.y - q.y) < 45 && (f.h || 0) - (a.elev || 0) < 60)) return q;
+  }
+  return at(-Math.random() * 1000, (Math.random() - 0.5) * 60);
+}
 function respawnFree(msg) {
-  const a = AIR[freeAir], st = F.st, c = F.c, g = F.ces ? a.elev : 0;
-  Object.assign(st, { x: a.x, y: a.y, h: g, gnd: g, v: 0, gam: 0, psi: a.rw, fuel: F.s.fuelKg, onGround: true, gustA: 0 });
+  const a = AIR[freeAir], st = F.st, c = F.c, g = F.ces ? a.elev : 0, q = spawnSpot(a);
+  Object.assign(st, { x: q.x, y: q.y, h: g, gnd: g, v: 0, gam: 0, psi: a.rw, fuel: F.s.fuelKg, onGround: true, gustA: 0 });
   Object.assign(c, { th: 0, aoa: F.s.inc, bank: 0, gear: true, free: pilot() }); F.gnd = F.gndAhead = g; F.gamCmd = 0; F.elev = 0; F.rot = 0; F.ap = false; F.warp = 1; F.gearT = 0;
   F.ring = 0; F.ringT0 = null; F.airT = 0; F.dep = null; F.maxAway = 0; F.cleared = false; W3.camPos = null; renderControls(); paintRings();
   if (msg) showWarn('amb', msg, 5);
@@ -1524,13 +1553,13 @@ function paintRings() {
 }
 function startFlight(mid) {
   if (mid === 'free') {
-    const s0 = P.stats(G.build); if (s0.problems.length) return;
+    const s0 = P.stats(G.build);
     buildWorld(); drawGround(null);
-    const a = AIR[freeAir], ces = satOn(), gnd = ces ? a.elev : 0;
+    const a = AIR[freeAir], ces = satOn(), gnd = ces ? a.elev : 0, q0 = spawnSpot(a);
     const m = { id: 'free', name: 'Free fly from ' + a.name, legs: [a.id, a.id], km: 0 };
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-      st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
-      course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
+      st: { x: q0.x, y: q0.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
+      course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null, test: s0.problems.length > 0 };
     setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
     W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
@@ -1545,7 +1574,8 @@ function startFlight(mid) {
     $('warpRow').innerHTML = [1, 2, 5, 20, 60, 120].map((w, i) => `<button data-w="${w}" aria-pressed="${w === 1}" title="Key ${i + 1}">${w}×</button>`).join('');
     $('pmRestart').textContent = 'Back to the runway';
     setRadarRanges(true); renderControls(); paintRings(); sendPresence(true); W3.camPos = null;
-    showWarn('blu', 'Free fly: nothing costs money here. Fly through the 12 rings for a course time, or meet classmates in the air.', 7);
+    if (F.test) showWarn('amb', 'Test flight. The Hangar found a problem: ' + s0.problems[0] + ' See what happens!', 9);
+    else showWarn('blu', 'Free fly: nothing costs money here. Fly through the 12 rings for a course time, or meet classmates in the air.', 7);
     return;
   }
   $('pmRestart').textContent = 'Restart this flight'; setRadarRanges(false);
@@ -1556,9 +1586,9 @@ function startFlight(mid) {
   buildWorld(); drawGround(m);
   const a = AIR[m.legs[0]], b = AIR[m.legs[1]];
   const psi = Math.atan2(b.x - a.x, b.y - a.y);
-  const ces = satOn(), gnd = ces ? a.elev : 0;
+  const ces = satOn(), gnd = ces ? a.elev : 0, q1 = spawnSpot(Object.assign({}, a, { rw: psi }));
   F = { ces, gnd, gndAhead: gnd, m, s, leg: 1, t: 0, live: true, ap: false, apAlt: Math.min(1500, s.F.ceil - 300), warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
-    st: { x: a.x, y: a.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
+    st: { x: q1.x, y: q1.y, h: gnd, gnd, v: 0, gam: 0, psi, fuel: s.fuelKg, onGround: true, dist: 0 }, c: { th: 0, aoa: s.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {} };
   setWind(missionWx(m)); setupWx(m, false, undefined, testWx || undefined); recStart();
   if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
   W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0;
@@ -2021,7 +2051,7 @@ function stepFlight(rdt) {
         F.ring++;
         if (F.ring >= F.course.length) {
           const t = F.t - F.ringT0, best = G.course && G.course.t;
-          if (!best || t < best) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
+          if (!F.test && (!best || t < best)) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
           showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
           F.ring = 0; F.ringT0 = null;
         } else if (F.ring > 1) showWarn('blu', r.name + ' ✓', 1.2);
@@ -2077,6 +2107,22 @@ function stepFlight(rdt) {
 const RADAR = { ranges: [50, 200, 800], i: 1 };
 const setRadarRanges = free => { RADAR.ranges = free ? [10, 50, 200] : [50, 200, 800]; RADAR.i = free ? 0 : 1; };
 let hudT = 0;
+// The big timer, top centre: flight time on hops and missions, course time on the ring course
+const fmtHMS = t => t >= 3600 ? Math.floor(t / 3600) + ':' + String(Math.floor(t % 3600 / 60)).padStart(2, '0') + ':' + String(Math.floor(t % 60)).padStart(2, '0') : fmtT(t);
+function bigTimer() {
+  const el = $('bigTimer'); if (!el) return;
+  let lab = '', t = null, sub = '';
+  if (F.free) {
+    if (F.ringT0 === null) { el.hidden = true; return; }
+    const best = G.course && G.course.t; lab = 'Ring course'; t = F.t - F.ringT0; sub = (F.test ? 'test flight: no record' : best ? 'best ' + fmtT(best) : 'first try') + ' · ring ' + (F.ring + 1) + ' of ' + F.course.length;
+  } else {
+    const mine = F.m.hop ? (G.hopBest || {})[F.m.id] : null, cb = F.m.hop ? hopBests[F.m.id] : null;
+    lab = F.m.hop ? 'Hop time' : 'Flight time'; t = F.t;
+    sub = [mine ? 'your best ' + fmtT(mine) : '', cb && cb.secs ? 'class ' + fmtT(cb.secs) : ''].filter(Boolean).join(' · ') || (F.warp > 1 ? F.warp + '× time' : '');
+  }
+  el.hidden = false;
+  el.innerHTML = `<span class="btL">${esc(lab)}</span><b class="btT">${fmtHMS(Math.max(0, t))}</b>${sub ? `<span class="btS">${esc(sub)}</span>` : ''}`;
+}
 function hud() {
   flyTick();
   const st = F.st, s = F.s, o = F.last || {}, t = target();
@@ -2092,8 +2138,9 @@ function hud() {
   $('hRow').innerHTML = `<span>${esc(t.name)}: <b>${Math.round(dT)} km</b></span><span>Range left: <b style="color:${rangeLeft < dT ? 'var(--bad)' : 'var(--ok)'}">${ff > 0 ? Math.round(rangeLeft) + ' km' : st.fuel > 0 ? '–' : 'glide ' + Math.round(Math.max(0, st.h - F.gnd) / 1000 * s.LDmax) + ' km'}</b></span><span>${windText(st)}</span><span>🕑 ${hhmm(clock)} · ${sunTxt}</span>${stormTxt}${ghostHud()}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   if (F.free) {
     const dm = Math.hypot(st.x - t.x, st.y - t.y, st.h - t.h), best = G.course && G.course.t;
-    $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>Course time: <b>${F.ringT0 === null ? '–' : fmtT(F.t - F.ringT0)}</b>${best ? ' · best ' + fmtT(best) : ''}</span><span>${windText(st)}</span><span>🕑 ${hhmm(clock)} · ${sunTxt}</span>${stormTxt}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
+    $('hRow').innerHTML = `<span>${esc(t.name)} of ${F.course.length}: <b>${dm < 2000 ? Math.round(dm) + ' m' : (dm / 1000).toFixed(1) + ' km'}</b>${t.h - st.h > 40 ? ' · climb ' + Math.round(t.h - st.h) + ' m' : st.h - t.h > 40 ? ' · descend ' + Math.round(st.h - t.h) + ' m' : ''}</span><span>${windText(st)}</span><span>🕑 ${hhmm(clock)} · ${sunTxt}</span>${stormTxt}${F.paused ? '<span style="color:var(--sun)">PAUSED</span>' : ''}`;
   }
+  bigTimer();
   const sp = getSpot(); if (sp) { const q = spotXY(sp), d = Math.hypot(st.x - q.x, st.y - q.y); $('hRow').insertAdjacentHTML('beforeend', `<span style="color:#ff9fd2">${esc(sp.name || 'My spot')}: <b>${d < 2000 ? Math.round(d / 10) * 10 + ' m' : Math.round(d / 1000) + ' km'}</b></span>`); }
   const kmL = ff > 0 ? (gs / 1000) / (ff / P.FUEL_KG_PER_L) : 0;
   // the always-on instruments: airspeed and thrust, the horizon, altitude, climb and fuel
@@ -2176,7 +2223,7 @@ function radar() {
   if (F.free) F.course.forEach((r, i) => { const [px, py] = P2(r.x, r.y); ctx.beginPath(); ctx.arc(px, py, i === F.ring ? 7 : 4, 0, 7); ctx.strokeStyle = i < F.ring ? '#5fe08a' : i === F.ring ? '#ffd23f' : '#ffffff88'; ctx.lineWidth = i === F.ring ? 4 : 2; ctx.stroke(); });
   // classmates
   const others = []; const tri = (px, py, ang, col, s) => { ctx.save(); ctx.translate(px, py); ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.7, s); ctx.lineTo(-s * 0.7, s); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.restore(); };
-  for (const p of peers) { const f = p.presence && p.presence.f; if (!f || (p.isMe && p.sameTab) || typeof f.x !== 'number') continue; const [px, py] = P2(f.x, f.y); tri(px, py, f.p || 0, '#ffd23f', 9); ctx.fillStyle = '#ffd23f'; ctx.font = '700 20px B612, sans-serif'; ctx.fillText(String(p.presence.n || '').slice(0, 14), px + 10, py - 8); others.push(p); }
+  for (const p of peers) { const f = p.presence && p.presence.f; if (!f || (p.isMe && p.sameTab) || typeof f.x !== 'number') continue; const [px, py] = P2(f.x, f.y), col = p.presence.t ? '#7fd3ff' : '#ffd23f'; tri(px, py, f.p || 0, col, p.presence.t ? 11 : 9); ctx.fillStyle = col; ctx.font = '700 20px B612, sans-serif'; ctx.fillText(p.presence.t ? 'TEACHER' : String(p.presence.n || '').slice(0, 14), px + 10, py - 8); others.push(p); }
   const sp = getSpot();
   if (sp) { // your spot: a pink pin, or an arrow on the edge when it's off the radar
     const q = spotXY(sp); let [px, py] = P2(q.x, q.y); const dx = px - c, dy = py - c, r = Math.hypot(dx, dy), lim = c - 16;
@@ -2187,7 +2234,10 @@ function radar() {
   tri(c, c, st.psi, '#fff', 12);
   ctx.fillStyle = '#ffffffcc'; ctx.font = '700 26px B612, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', c, 26); ctx.textAlign = 'left';
   ctx.restore();
-  $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying' : (NET.online ? 'No classmates in the air' : '');
+  const lv = NET.live, liveBad = lv && lv.state !== 'SUBSCRIBED';
+  $('rPeers').textContent = others.length ? others.length + ' classmate' + (others.length > 1 ? 's' : '') + ' flying'
+    : liveBad ? (lv.state === 'CONNECTING' ? 'Live map: connecting…' : 'Live map not connected (' + lv.state.toLowerCase().replace(/_/g, ' ') + (lv.err ? ': ' + lv.err.slice(0, 60) : '') + ')')
+    : NET.online ? 'No classmates in the air' : (NET.mode === 'local' ? 'Not signed in to a class: no live map' : '');
 }
 
 // Mouse look in flight: drag on the view to look around the plane, scroll to zoom, double-click to reset
@@ -2198,6 +2248,19 @@ for (const ev of ['pointerup', 'pointercancel']) $('fly').addEventListener(ev, (
 $('fly').addEventListener('wheel', e => { if (!F || !F.live || e.target.tagName !== 'CANVAS') return; e.preventDefault(); LOOK.zoom = clamp(LOOK.zoom * (e.deltaY > 0 ? 1.12 : 0.89), 0.45, 4); }, { passive: false });
 $('fly').addEventListener('dblclick', e => { if (e.target.tagName === 'CANVAS') Object.assign(LOOK, { az: 0, el: 0, zoom: 1 }); });
 
+// Hangar: what the plane can do, comparing designs and the challenges sit in three tabs under the spinning plane
+let vTab = (() => { try { return localStorage.getItem('bf-vtab') || 'plane'; } catch (e) { return 'plane'; } })();
+function showVTab(k) {
+  if (!['plane', 'compare', 'chall'].includes(k)) k = 'plane'; vTab = k; try { localStorage.setItem('bf-vtab', k); } catch (e) { }
+  for (const [t, pane] of [['plane', 'vpPlane'], ['compare', 'vpCompare'], ['chall', 'vpChall']]) {
+    const b = document.querySelector(`[data-vt="${t}"]`), on = t === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $(pane).hidden = !on;
+  }
+}
+document.querySelector('.vtabs').addEventListener('click', e => { const b = e.target.closest('[data-vt]'); if (b) showVTab(b.dataset.vt); });
+document.querySelector('.vtabs').addEventListener('keydown', e => {
+  const ks = ['plane', 'compare', 'chall'], i = ks.indexOf(vTab), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (d) { e.preventDefault(); showVTab(ks[(i + d + 3) % 3]); document.querySelector(`[data-vt="${vTab}"]`).focus(); }
+});
 // What shows on the flight screen (pause menu → Show on screen), saved on this computer
 const HUD = Object.assign({ info: true, radar: true, details: false, forces: false, ctrl: true, keys: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem('ept-hud') || '{}'); } catch (e) { return {}; } })());
 function applyHud() {
@@ -2211,7 +2274,7 @@ document.querySelector('.pmShow').addEventListener('change', e => {
   try { localStorage.setItem('ept-hud', JSON.stringify(HUD)); } catch (er) { }
   applyHud(); if (F && F.live) hud();
 });
-applyHud();
+applyHud(); showVTab(vTab);
 // pitch ladder for the artificial horizon (2.2 px per degree)
 const ADI_K = 2.2;
 $('adiLad').innerHTML = [-20, -15, -10, -5, 5, 10, 15, 20].map(d => { const y = -d * ADI_K, w = d % 10 ? 8 : 15; return `<line x1="${-w}" x2="${w}" y1="${y}" y2="${y}"/>` + (d % 10 ? '' : `<text x="${w + 3}" y="${y + 2.5}" stroke="none">${Math.abs(d)}</text>`); }).join('');
@@ -2245,6 +2308,28 @@ function placeZones(ces, dest) {
     z.userData.dest = isDest;
     for (const k of ['edge', 'fill', 'far']) z.userData[k].material.color.setHex(isDest ? 0xff5a36 : 0xffd23f);
   }
+}
+// Flying through a cloud: clouds have no edges to hit, and inside one the view fills with the cloud's colour.
+// The camera is tested against the puffs the cloud is built from (in the cloud's own shape), so it fades in at the
+// cloud's surface and is thickest in the middle. On rain days the cloud deck does the same as you climb through it.
+const CLOUD_PUFFS = [[0, 0, 0, 1], [1.1, -0.15, 0.2, 0.75], [-1.0, -0.2, -0.1, 0.7], [0.3, 0.45, -0.3, 0.65]];
+const _cl = new T.Vector3();
+function cloudFog(rdt) {
+  const el = $('cloudFog'), C = W3.clouds; if (!el || !C) return;
+  const cam = W3.cam.position; let k = 0;
+  for (let i = 0; i < C.list.length; i++) {
+    const c = C.list[i]; // (a cloud tucked away so an airport name shows still counts: you are still in it)
+    if (Math.abs(cam.x - c.p.x) > c.r * 1.4 || Math.abs(cam.z - c.p.z) > c.r * 1.4 || Math.abs(cam.y - c.p.y) > c.r) continue;
+    _cl.copy(cam).applyMatrix4(c.inv); // into the cloud's own (unit) shape
+    for (const [x, y, z, r] of CLOUD_PUFFS) { const d = Math.hypot(_cl.x - x, _cl.y - y, _cl.z - z) / r; if (d < 1.15) k = Math.max(k, clamp((1.15 - d) / 0.45, 0, 1)); }
+  }
+  const W = F.wx || {};
+  if (W.sky === 'rain' && W3.deck && W3.deck.visible) k = Math.max(k, clamp(1 - Math.abs(cam.y - DECK) / 180, 0, 1));
+  // ease in and out so a cloud edge never flickers
+  W3.fogK = (W3.fogK || 0) + (k - (W3.fogK || 0)) * Math.min(1, rdt * 6);
+  const a = W3.fogK < 0.01 ? 0 : 0.92 * W3.fogK; // a hint of your own plane still shows
+  const cm = C.mesh.material.color, key = (a * 100 | 0) + ':' + cm.getHexString();
+  if (el.dataset.k !== key) { el.dataset.k = key; el.style.opacity = a; el.style.background = `radial-gradient(ellipse at center, #${cm.clone().lerp(new T.Color(0xffffff), 0.15).getHexString()} 30%, #${cm.getHexString()} 100%)`; }
 }
 // Clouds never hide an airport name: any cloud between the camera and a label is tucked away until the view clears.
 const ZERO_M = new T.Matrix4().makeScale(0, 0, 0);
@@ -2495,7 +2580,7 @@ function drawSky(rt) {
   if (F.ces && TER.weather) TER.weather(W.rain);
 }
 function draw3D(rt) {
-  clearLabelSight(rt);
+  clearLabelSight(rt); cloudFog(Math.min(0.1, rt - (W3.fogT || rt))); W3.fogT = rt;
   if (W3.zones) for (const z of W3.zones) { const k = z.userData.dest ? 0.5 + 0.5 * Math.sin(rt * 3) : 0; z.userData.edge.material.opacity = 0.65 + 0.35 * k; z.userData.fill.material.opacity = (z.userData.dest ? 0.14 : 0.08) + 0.08 * k;
     const d = W3.cam.position.distanceTo(z.position); z.userData.far.material.opacity = clamp((d - 6000) / 10000, 0, 1) * (z.userData.dest ? 0.75 : 0.45); }
   const st = F.st, c = F.c, p = W3.plane, yo = F.ces ? 0 : 2; // chart map: the ground sits 2 m up
@@ -2545,11 +2630,11 @@ function draw3D(rt) {
     const f = pr.presence && pr.presence.f; if (!f || (pr.isMe && pr.sameTab) || typeof f.x !== 'number') continue;
     const id = pr.peer; seen.add(id);
     let o = W3.peerObjs.get(id);
-    const bkey = JSON.stringify(pr.presence.b || {});
+    const bkey = JSON.stringify(pr.presence.b || {}) + (pr.presence.t ? 't' : '');
     if (!o || o.bkey !== bkey) {
       if (o) W3.scene.remove(o.g);
       let model; try { model = M.plane(sanitizeBuild(pr.presence.b)); } catch (e) { model = M.plane(fresh().build); }
-      const g = new T.Group(); g.add(model); const lb = M.label(String(pr.presence.n || 'Pilot').slice(0, 24), '#1b1b1b', '#ffd23fe6'); g.add(lb);
+      const g = new T.Group(); g.add(model); const lb = pr.presence.t ? M.label('Teacher', '#ffffff', '#1d5d95ee') : M.label(String(pr.presence.n || 'Pilot').slice(0, 24), '#1b1b1b', '#ffd23fe6'); g.add(lb);
       o = { g, model, lb, bkey, pos: new T.Vector3(f.x, f.h, -f.y) }; W3.peerObjs.set(id, o); W3.scene.add(g);
     }
     if (o.lastF !== f) { o.lastF = f; o.recv = performance.now(); }
@@ -2558,6 +2643,7 @@ function draw3D(rt) {
     o.pos.lerp(new T.Vector3(f.x + gx * age, f.h + yo + (o.model.userData.lift || 1.5), -(f.y + gy * age)), 0.15);
     o.g.position.copy(o.pos);
     o.model.rotation.order = 'YXZ'; o.model.rotation.set((f.g || 0), -(f.p || 0), -(f.k || 0));
+    if (F.free && f.m === 'free') checkCollide(pr, o, f);
     const d = o.pos.distanceTo(W3.cam.position), sc = clamp(d / 900, 1, 60);
     o.model.scale.setScalar(sc); o.lb.position.set(0, 12 * sc + 10, 0);
     o.lb.userData.setText(String(pr.presence.n || 'Pilot').slice(0, 24) + ' · ' + (d > 2000 ? Math.round(d / 1000) + ' km' : Math.round(d) + ' m'));
@@ -2970,7 +3056,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }

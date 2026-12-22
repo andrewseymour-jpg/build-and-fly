@@ -778,6 +778,7 @@ globalThis.makeTunnel = function (deps) {
     if (c) { for (const a of c.ail) a.h.rotation.x = -a.side * S.ail * 0.35; for (const e of c.elev) e.rotation.x = -S.elev * 0.35; if (c.rud) c.rud.rotation.y = S.rud * 0.35; }
     for (const p of plane.userData.spinners || []) p.rotation.z = t * (8 + 50 * S.th);
     for (const fl of plane.userData.flames || []) { fl.visible = S.th > 0.05; fl.scale.setScalar(0.4 + S.th); }
+    Models.jets(plane, t, S.th);
     fan.rotation.z -= dt * (0.8 + S.V * 0.06);
     flow(dt); pressureMap(dt);
     // force arrows from the centre of the wing, sized against the weight

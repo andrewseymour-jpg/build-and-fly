@@ -56,6 +56,8 @@ How it behaves:
 
 ## How the screens are laid out
 
+- **Hangar:** the spinning plane and its cost sit at the top left. Under them, three tabs keep everything on one screen: **This plane** (can it make each mission, and its numbers), **Compare** (side by side with a saved plane) and **Challenges** (records and design challenges). The chosen tab is remembered. On a laptop screen the left column stays put and only the tab's content scrolls; the parts list is on the right.
+
 - **The tabs follow the game:** 1 Ground school (earn money), 2 Hangar (build), 3 Missions (fly). After a divider come the sandboxes, Wind tunnel and Free fly, then Class. The demo badge and Sign in button sit in the top bar.
 - **Hangar:** the plane, its cost and a **Fly →** button come first, then "Can it make it?" for each mission, then the numbers. The physics notes for wings and shape fold away under **Why?** (warnings, like a wing too small for the weight, always show). The challenges and records list is folded under "Show all challenges and records", with a one-line summary above it.
 - **Missions:** an old split-flap **Departures board** lists every flight: the short hops (BF 101 to 107) and the Road to Toronto (BF 201 to 206), with where it leaves from, where it goes, the distance and a status: BOARDING (the next flight to do), OPEN, ARRIVED (done) or CLOSED (not open yet). The letters flip into place each time the tab opens, and again when a status changes; students who have "reduce motion" turned on see it without the flipping. Clicking a row picks that flight on the map and shows it under the map: the route, what it pays, whether the current plane should make it, the ghost-race times, or why it is still closed. Pressing **Fly** opens a pre-flight briefing: the route, today's weather and the headwind or tailwind on that route, whether the plane should make it, the pay, the take-off time and the map choice. **Take off** starts the flight.
@@ -103,6 +105,7 @@ Students don't have to do anything to get on the boards.
 ## Free fly and plane shape
 
 - **Free fly** (its own tab, next to Missions, together with My spot) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the Ring course leaderboard. Classmates in free fly show on the radar, so this is where students meet up.
+- **Test any design.** Free fly takes any plane, even one the Hangar says can't fly (an engine too big for the body, too heavy to take off or to climb). Finding out what happens is part of the learning. A test flight of a design with a problem shows a "Test flight" note, sets no records and no ring-course time. Missions still need a design that works; when it doesn't, the selected flight offers "Test it in Free fly".
 - **Shape sliders** in the hangar:
   - **Nose cone** (blunt to pointed): less form drag and a later shock-wave drag rise, for a little more weight and cost.
   - **Tail size** (60–160 %): a bigger tail steadies pitch but adds drag and weight.
@@ -125,6 +128,9 @@ Students don't have to do anything to get on the boards.
 
 ## My spot, landing surfaces and the flight screen
 
+- **Flying through clouds.** Clouds have no edges to hit. Inside one, the screen fills with the cloud's colour (white by day, grey in rain, dark at night), fading in at the cloud's edge and thickest in the middle; your own plane still shows faintly. On rain days the cloud deck does the same as you climb through it.
+- **Big timer, top centre.** On every hop and mission a black-and-yellow timer at the top centre of the flight screen shows the flight time (with your best and the class best on hops). On the ring course in Free fly it shows the course time from the first ring, with your best and which ring is next.
+- **Plane models.** The landing gear legs come straight out of the wing (low-wing planes) or angle out from the bottom of the body (high-wing planes), down to an axle and hub, so nothing floats. Every open end is capped: jet pods have a dark fan face and a nozzle, and the body's tail is closed, so you can't see through any part. Jet exhaust grows with the throttle; above about 85 % it goes to full burn, with a long white-hot core, a flickering outer flame, blue shock diamonds and a glowing nozzle.
 - **My spot**: on the Free fly tab (or press M in flight) students drop a pin on a map: their house, school or a favourite place. With the satellite map on it is a flat satellite view with street names and a search box; otherwise it is the chart. The spot is saved in that browser only and never sent to the teacher or classmates. In flight it shows as a pink beacon with its distance, and as a pink marker (or edge arrow) on the radar. Classmates still see each other's planes on the radar, so students who don't want to show their street can pick a nearby landmark. The search box sends what is typed to Cesium ion's geocoder.
 - **Airports**: Halifax, Greenwood (14 Wing), Yarmouth, Moncton, Charlottetown, Baddeck, Fredericton, Québec City, Ottawa, Toronto.
 - **Airport names** always stay readable: any cloud between you and an airport's name tag is hidden until the view clears.
@@ -200,6 +206,18 @@ The teacher's Class tab has **What the class understands**:
 Below it are the older all-students table and a CSV copy button for Sheets. In Supabase the raw data is in `bf_answers` (each attempt with the option picked and the time taken), `bf_flights`, `bf_events` (tab time, tunnel use, predictions, explanations, in-flight choices) and `bf_ghosts`.
 
 To discourage guessing, a wrong answer holds the Next button for 3 seconds (6 seconds after a very fast guess) so the explanation gets read.
+
+## Flying together
+
+- **Classmates and the teacher** in the same class see each other on the radar and as 3D planes with name tags, and in the Class tab. The teacher shows up too, marked "Teacher" (blue tag, blue on the radar).
+- **Start spots.** Planes starting at the same airport line up on the runway: three lanes across it, every 200 m back from the middle. Each new plane takes the first spot nobody is sitting on, so a whole class can start together.
+- **Collisions (Free fly only).** Fly into a classmate and it's a collision: back to the runway, no charge. A plane closing within 250 m ahead gives a "Traffic ahead" warning. Missions and ghost races fly through each other, so nobody can wreck someone else's paid flight. Planes taxiing slowly on the ground don't bump.
+- **Live map status.** Under the radar: "No classmates in the air" means the live link works and nobody else is flying. "Live map not connected (…)" means the browser couldn't reach Supabase Realtime, with the reason. "Not signed in to a class" means the game is running on this computer only.
+- supabase-js in `lib/` is version 2.121.0, which handles the new `sb_publishable_` keys for the live map.
+
+## Testing multiplayer
+
+`tmulti` (in the test scripts used while building) signs two students into the same class on a local copy of the database and replaces Supabase Realtime with a small relay that passes the same presence messages between the two browsers. It signs in two students and the teacher. It checks that each sees the others in the Class tab ("3 pilots online"), that their start spots are 200 m apart, that a mid-air collision sends you back to the runway, on the Free fly airport buttons ("1 flying"), on the radar and as a 3D plane with a name tag. The real Supabase Realtime service itself can only be checked on the live site: open the game on two Chromebooks in the same class and free fly from the same airport.
 
 ## Realtime limits
 
