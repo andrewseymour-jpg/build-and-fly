@@ -12,9 +12,9 @@
 
   // ---------- Parts catalogue ----------
   const FUSELAGES = [
-    { id: 'pod', name: 'Pod', blurb: 'One seat, tiny and light. Fits small engines only.', mass: 110, f: 0.14, maxTank: 30, cls: 1, ceil: 3800, cost: 0, len: 5.5, wid: 0.9, gLim: 4, color: 0xf2c230 },
-    { id: 'trainer', name: 'Trainer', blurb: 'Two seats, roomy. Fits piston engines.', mass: 240, f: 0.28, maxTank: 150, cls: 2, ceil: 3800, cost: 875, len: 7.5, wid: 1.3, gLim: 4.6, color: 0xe8ecef },
-    { id: 'ranger', name: 'Long-ranger', blurb: 'Slim body with wet tanks. Fits up to turboprops and small jets.', mass: 360, f: 0.30, maxTank: 1200, cls: 3, ceil: 7600, cost: 2750, len: 9, wid: 1.4, gLim: 4, color: 0x3aa0e8 },
+    { id: 'pod', name: 'Pod', blurb: 'One seat, tiny and light. Fits small engines only.', mass: 110, f: 0.14, maxTank: 30, cls: 1, ceil: 3800, cost: 0, len: 5.5, wid: 0.9, gLim: 4, vMax: 80, color: 0xf2c230 },
+    { id: 'trainer', name: 'Trainer', blurb: 'Two seats, roomy. Fits piston engines.', mass: 240, f: 0.28, maxTank: 150, cls: 2, ceil: 3800, cost: 875, len: 7.5, wid: 1.3, gLim: 4.6, vMax: 105, color: 0xe8ecef },
+    { id: 'ranger', name: 'Long-ranger', blurb: 'Slim body with wet tanks. Fits up to turboprops and small jets.', mass: 360, f: 0.30, maxTank: 1200, cls: 3, ceil: 7600, cost: 2750, len: 9, wid: 1.4, gLim: 4, vMax: 330, color: 0x3aa0e8 },
     { id: 'fighter', name: 'Fighter', blurb: 'Heavy, strong and sleek. Fits any engine and a huge tank.', mass: 850, f: 0.36, maxTank: 5000, cls: 4, ceil: 15000, cost: 4375, len: 13, wid: 1.8, gLim: 9, color: 0x8a96a3 },
     // an airliner: a long pressurized tube with wet wings. Unlocks after 3 missions; flies with 2 or 4 engines on the wings
     { id: 'liner', name: 'Airliner', blurb: 'A 150-seat pressurized cabin. Fits every engine, two or four of them on the wings, and a giant tank.', mass: 30000, f: 1.6, maxTank: 20000, cls: 5, ceil: 15000, cost: 6000, len: 34, wid: 3.9, gLim: 2.6, color: 0xeef1f4 },
@@ -56,12 +56,17 @@
     const tailMass = 6 * 0.18 * w.S * (tailK - 1), tailCost = Math.round(Math.max(-60, 12.5 * 0.18 * w.S * (tailK - 1)) / 5) * 5;
     const noseMass = F.mass * 0.06 * (nose - 0.5), noseCost = Math.round((30 + F.cost * 0.06) * (nose - 0.5) * 2 / 5) * 5; // the middle setting is the standard nose
     const fuelKg = T.L * FUEL_KG_PER_L;
-    const empty = F.mass + E.mass + T.mass + w.mass + PILOT + (build.ap ? AUTOPILOT.mass : 0) + tailMass + noseMass;
+    // An engine too big for the body can be bolted on, but it flies like it: a heavy mount, more drag, the balance point far
+    // off (so the tail fights it all the time, the nose answers slowly and the wing makes less lift) and a strained body.
+    const big = Math.max(0, E1.cls - F.cls);
+    const mount = 0.2 * big * E.mass;
+    const empty = F.mass + E.mass + mount + T.mass + w.mass + PILOT + (build.ap ? AUTOPILOT.mass : 0) + tailMass + noseMass;
     const cost = F.cost + E.cost + T.cost + w.cost + (build.ap ? AUTOPILOT.cost : 0) + tailCost + noseCost;
     const e = (0.85 - 0.0045 * Math.max(0, w.AR - 6)) * (0.6 + 0.4 * cs); // skinny or swept wings spread lift less evenly
-    const clK = 0.45 + 0.55 * cs;                                      // sweep: the wing "feels" less of the airflow, so less lift
-    const f = F.f * (1.15 - 0.3 * nose) + w.f + 0.012 * (St - 0.18 * w.S) + (E.kind === 'jet' ? 0.04 : 0.06) * n * (E1.cls >= 5 ? 4 : 1); // each pod adds drag (big fans more)
-    const s = { F, E, T, w, S: w.S, AR: w.AR, e, empty, fuelKg, mtow: empty + fuelKg, cost, f, CLmax: 1.5 * clK, clK, nose, tailK, sweep, St };
+    const clK = (0.45 + 0.55 * cs) * (1 - 0.06 * big);                                      // sweep: the wing "feels" less of the airflow, so less lift
+    const f = F.f * (1.15 - 0.3 * nose) * (1 + 0.4 * big) + w.f + 0.012 * (St - 0.18 * w.S) + (E.kind === 'jet' ? 0.04 : 0.06) * n * (E1.cls >= 5 ? 4 : 1); // each pod adds drag (big fans more)
+    const s = { F, E, T, w, S: w.S, AR: w.AR, e, empty, fuelKg, mtow: empty + fuelKg, cost, f, CLmax: 1.5 * clK, clK, nose, tailK, sweep, St, big };
+    s.vMax = (F.vMax || 1e4) * (1 - 0.08 * big); // light bodies shake and drag badly past this speed (m/s)
     s.Mc = Math.min(0.95, (0.74 + 0.06 * nose) / Math.sqrt(cs));      // a pointed nose and swept wings delay shock waves
     s.CD0 = s.f / s.S;
     // Wing incidence: the angle the wing is bolted on relative to the fuselage (degrees). The fuselage flies at
@@ -78,6 +83,7 @@
     s.Vh = 0.081 * tailK * F.len / build.chord;
     // About 0.55 is enough; below that, trim drag climbs quickly. Above it, extra tail just adds drag and weight.
     s.trim = 1 + 1.6 * Math.max(0, 0.55 - s.Vh);
+    s.trim *= 1 + 0.5 * big;
     s.k = s.trim / (Math.PI * s.e * s.AR);
     s.vStall = Math.sqrt(2 * s.mtow * g / (RHO0 * s.S * s.CLmax));
     s.LDmax = 0.5 / Math.sqrt(s.CD0 * s.k);
@@ -85,8 +91,10 @@
     // Ride in gusts: extra g from a 1 m/s up-gust at 1.6 × stall speed = ρ·V·S·(lift slope) / (2·m·g)
     s.gustG = 0.5 * RHO0 * 1.6 * s.vStall * s.S * 4.77 * clK / (s.mtow * g);
     s.hd = handlingOf(s, build);
+    // notes: it will fly, but badly. problems: it can't really take off or climb.
+    s.notes = [];
+    if (big) s.notes.push(E.name + (n > 1 ? ' are' : ' is') + ' too big for the ' + F.name + ' body: heavy to steer, draggy, and the body shakes above ' + Math.round(s.vMax * 3.6) + ' km/h.');
     s.problems = [];
-    if (E.cls > F.cls) s.problems.push(E.name + ' is too big for the ' + F.name + ' body.');
     if (T.L > F.maxTank) s.problems.push('The ' + F.name + ' body holds at most ' + F.maxTank + ' L of fuel.');
     if (!(s.roll < RUNWAY)) s.problems.push('Too heavy or underpowered: it can\'t reach take-off speed on a ' + RUNWAY + ' m runway.');
     else if (!s.problems.length && climbRate(s, 300, s.mtow) < 1) s.problems.push('Too heavy or underpowered to climb: with full tanks it can lift off but can\'t climb safely over hills and trees. Lighten it or add power or wing.');
@@ -104,7 +112,7 @@
   const SPOOL = { putt: 0.15, flat4: 0.25, turboprop: 0.8, fan: 1.3, turbojet: 1.0, bigfan: 2.6 };
   function handlingOf(s, build) {
     const cl = (v, a, b) => Math.max(a, Math.min(b, v)), n = s.E.n || 1;
-    const gMax = s.F.gLim * Math.min(1, Math.sqrt(9 / s.AR)) / (1 + 0.25 * s.fuelKg / s.empty), ag = gMax / 4.4; // ag: 1 = a normal trainer
+    const gMax = s.F.gLim * Math.min(1, Math.sqrt(9 / s.AR)) / (1 + 0.25 * s.fuelKg / s.empty) / (1 + 0.3 * s.big), ag = gMax / 4.4; // ag: 1 = a normal trainer
     const TW = thrust(s, 1, s.vStall * 1.3, 0) / (s.mtow * g);
     // lf: wing area compared with a usual plane of this weight. More wing for the weight turns tighter. cf: the same idea for chord.
     const mk = s.mtow / 640, lf = cl(43 * Math.pow(mk, 0.45) / (s.mtow / s.S), 0.4, 2.5), cf = cl(build.chord / (1.5 * Math.pow(mk, 0.25)), 0.4, 2.5);
@@ -115,7 +123,7 @@
       rollT: cl(0.2 * Math.pow(s.mtow / 900, 0.12) * Math.pow(build.span / 10, 1.1) * Math.pow(cf, 0.7) * (n === 4 ? 1.25 : n === 2 ? 1.1 : 1), 0.1, n === 4 ? 1.2 : 0.95),
       gamRate: cl(11 * Math.pow(ag, 1.35), 6.5, 26) * Math.PI / 180,
       gamMax: cl((12 + 45 * TW) * Math.min(1, Math.pow(ag, 1.1)), 12, 60) * Math.PI / 180,
-      aoaRate: cl(12 * Math.sqrt(s.pitchStab) * (1.12 - 0.24 * s.nose) * (1 - 0.25 * sw) * Math.pow(ag, 1.6), 4.5, 45),
+      aoaRate: cl(12 / (1 + 0.35 * s.big) * Math.sqrt(s.pitchStab) * (1.12 - 0.24 * s.nose) * (1 - 0.25 * sw) * Math.pow(ag, 1.6), 4.5, 45),
       tau: cl(1.2 / s.pitchStab * Math.pow(ag, -1.6), 0.32, 2),
       bankMax: cl(Math.acos(1 / (1 + 0.11 * Math.pow(Math.max(0.5, gMax - 1), 1.4) * Math.pow(lf, lf < 1 ? 0.25 : 0.6))), 0.66, 1.22),
       turnK: cl(1.35 + 0.21 * Math.max(0, gMax - 4.4) + 0.7 * Math.max(0, 3.4 - gMax), 1.35, 2.1) * cl(Math.pow(lf, lf < 1 ? 0.1 : 0.35), 0.75, 1.3),
@@ -131,7 +139,9 @@
   // Drag in steady flight at lift coefficient CL: profile + induced + wave + the fuselage meeting the air at an angle.
   function aoaFor(s, CL) { return (CL / (s.clK || 1) - 0.25) / 0.0833; }
   function bodyDrag(s, q, CL) { const ab = (aoaFor(s, CL) - s.inc) * Math.PI / 180; return q * s.sideA * Math.sin(ab) ** 2; }
-  function levelDrag(s, r, v, h, CL) { const q = 0.5 * r * v * v; return q * s.S * (s.CD0 + s.k * CL * CL + cdWave(v, h, s.Mc)) + bodyDrag(s, q, CL); }
+  function levelDrag(s, r, v, h, CL) { const q = 0.5 * r * v * v; return q * s.S * (s.CD0 + s.k * CL * CL + cdWave(v, h, s.Mc)) + bodyDrag(s, q, CL) + shakeDrag(s, q, v); }
+  // past its top safe speed a light body flexes and shakes, and drag shoots up
+  function shakeDrag(s, q, v) { const x = v / s.vMax - 1; return x > 0 ? q * s.F.f * 200 * x * x : 0; }
   const RUNWAY = 2500;
   // Ground roll to 1.2 × stall speed at sea level, wings at a gentle 4° on the roll.
   function takeoffRoll(s) {
@@ -194,7 +204,7 @@
     const CL = s.clK * CLof(aw);
     const CD = s.CD0 + (c.gear === false ? 0 : s.gearCD) + s.k * CL * CL + cdWave(st.v, st.h, s.Mc) + (stalled ? 0.25 : 0);
     const ab = (c.aoa - s.inc) * Math.PI / 180;
-    let L = q * s.S * CL, D = q * s.S * CD + q * s.sideA * Math.sin(ab) ** 2;
+    let L = q * s.S * CL, D = q * s.S * CD + q * s.sideA * Math.sin(ab) ** 2 + shakeDrag(s, q, st.v);
     // the engine takes a moment to follow the throttle (st.rpm is where it really is, 0..1)
     if (st.rpm === undefined) st.rpm = c.th;
     st.rpm += (c.th - st.rpm) * (1 - Math.exp(-dt / s.hd.spool));

@@ -280,7 +280,7 @@ function renderHangar() {
     <div class="slider"><label for="tail">Tail size</label><input type="range" id="tail" min="${P.WING.tailMin}" max="${P.WING.tailMax}" step="0.1" value="${s.tailK}"><output>${Math.round(s.tailK * 100)} %</output></div>
     <div class="slider"><label for="sweep">Wing sweep</label><input type="range" id="sweep" min="0" max="${P.WING.sweepMax}" step="5" value="${s.sweep}"><output>${s.sweep}°</output></div>
     ${why('shape', shapeTip(s))}</div>
-  <div class="group"><h3>Engine <small>thrust in, fuel out</small></h3><div class="cards">${P.ENGINES.map(e => partCard('eng', e, e.id === b.eng, `${e.kind === 'jet' ? (e.T / 1000) + ' kN jet' : (e.P / 1000) + ' kW propeller'} · ${e.mass} kg · ${e.blurb}`, false, e.cls > F_.cls ? 'Needs a bigger body' : '')).join('')}</div></div>
+  <div class="group"><h3>Engine <small>thrust in, fuel out</small></h3><div class="cards">${P.ENGINES.map(e => partCard('eng', e, e.id === b.eng, `${e.kind === 'jet' ? (e.T / 1000) + ' kN jet' : (e.P / 1000) + ' kW propeller'} · ${e.mass} kg · ${e.blurb}`, false, e.cls > F_.cls ? 'Too big for this body: it will fly badly' : '')).join('')}</div></div>
   <div class="group"><h3>How many engines <small>turbines can be paired on the wings: more push, more weight, more fuel</small></h3><div class="chips">${[1, 2, 4].map(n => {
     const ok = engChoiceOK(b, n), turb = P.TURBINE(b.eng), u = unlocks();
     const note = n === 1 ? 'one engine' : !turb ? 'turbine engines only' : b.fus === 'liner' ? (n === 2 ? 'twin' : 'four') : ok ? (n === 2 ? 'twin' : 'four') : LOCK_TXT[n === 2 ? 'twin' : 'quad'] + ' (' + (n === 2 ? u.m + ' of 6 missions' : u.m + ' of 6 missions, ' + u.h + ' of ' + HOPS.length + ' hops') + ')';
@@ -293,9 +293,11 @@ function renderHangar() {
   const over = s.cost > budget();
   $('costTxt').innerHTML = `<b style="color:${over ? 'var(--bad)' : 'var(--sun)'}">${money(s.cost)}</b> of ${money(budget())}`;
   const cb = $('costBar'); cb.style.width = clamp(100 * s.cost / budget(), 0, 100) + '%'; cb.classList.toggle('over', over);
-  const probs = s.problems.slice(); if (over) probs.unshift('Over budget by ' + money(s.cost - budget()) + '. Earn more in Ground school, or pick cheaper parts.');
+  // Money is the only gate: any plane you can pay for may fly, however badly. Problems and notes are fair warnings.
+  const probs = s.problems.concat(s.notes); if (over) probs.unshift('Over budget by ' + money(s.cost - budget()) + '. Earn more in Ground school, or pick cheaper parts.');
   const lp = lastProven();
-  $('problems').innerHTML = probs.length ? probs.map(p => '⚠ ' + esc(p)).join('<br>') + (lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '') : `<span class="readyRow"><span>Ready to fly.</span><button class="go" data-goto="missions">Fly →</button></span>`;
+  $('problems').innerHTML = probs.map(p => '⚠ ' + esc(p)).join('<br>') + (probs.length && lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '')
+    + (over ? '' : `<span class="readyRow"><span>${probs.length ? 'You can still fly it and see what happens.' : 'Ready to fly.'}</span><button class="go" data-goto="missions">Fly →</button></span>`);
   $('problems').style.color = probs.length ? 'var(--bad)' : 'var(--ok)';
   const roll = isFinite(s.roll) ? Math.round(s.roll) + ' m' : 'never';
   $('stats').innerHTML = [
@@ -476,7 +478,7 @@ function renderRecStrip() {
   const rows = (chs.length ? `<h4 class="rsg">${ico('ch')} Design challenges <small class="dim">${chAuto ? 'new ones every Monday' : 'set by your teacher'}</small></h4>` + chs.map(row).join('') : '') + `<h4 class="rsg">Records</h4>` + recs.map(row).join('');
   const canSave = !s.problems.length && s.cost <= budget();
   let banner = '';
-  if (s.problems.length) banner = '<p class="rsb dim">Fix the problems above to see where this design would rank.</p>';
+  if (s.problems.length) banner = '<p class="rsb dim">A plane that can take off and climb gets a place on the leaderboards. This one can\'t yet.</p>';
   else if (isSaved) banner = '<p class="rsb ok">This design has flown or is saved, so it already counts on the leaderboards.</p>';
   else if (claims.length && canSave) banner = `<p class="rsb claim">${live ? 'This design would set a class record or beat your own best in ' : 'This design would be your best yet in '}<b>${esc(claims.slice(0, 3).join(', '))}</b>${claims.length > 3 ? ' and more' : ''}. Fly it to claim: it counts as soon as it lifts off.</p>`;
   else if (!canSave) banner = '<p class="rsb dim">Records count once a plane flies, and you can only fly a plane you can afford.</p>';
@@ -631,7 +633,7 @@ function watchClassSettings() {
 }
 const recCache = new Map();
 function recOf(b) { b = sanitizeBuild(b); const k = keyOf(b); if (!recCache.has(k)) recCache.set(k, P.records(P.stats(b))); return recCache.get(k); }
-const shortBuild = b => { return { span: b.span, chord: b.chord, inc: b.inc, nose: b.nose, tail: b.tail, sweep: b.sweep, fus: b.fus, eng: b.eng, tank: b.tank, ap: !!b.ap, paint: b.paint }; };
+const shortBuild = b => { return { span: b.span, chord: b.chord, inc: b.inc, nose: b.nose, tail: b.tail, sweep: b.sweep, fus: b.fus, eng: b.eng, n: P.engCount(b), tank: b.tank, ap: !!b.ap, paint: b.paint }; };
 const buildLabel = b => { const s = P.stats(sanitizeBuild(b)); return `${s.F.name} · ${s.E.name} · ${b.span} m wings at ${fmtInc(s.inc)} · ${s.T.L} L`; };
 const fmtInc = i => (i > 0 ? '+' : i < 0 ? '−' : '') + Math.abs(i).toFixed(1) + '°';
 // every plane this student has saved or proven, by name
@@ -654,7 +656,7 @@ function myRecords() {
 }
 function savePlane(name) {
   const s = P.stats(G.build);
-  if (s.problems.length || s.cost > budget()) return 'You can only save a plane that can fly and that you can afford.';
+  if (s.problems.length || s.cost > budget()) return 'You can only save a plane that can take off and that you can afford.';
   name = (name || '').trim().slice(0, 24) || 'Plane ' + ((G.saved || []).length + 1);
   checkRanks(true);
   G.saved = G.saved || [];
@@ -669,7 +671,7 @@ function renderSaved() {
   const cur = keyOf(G.build), saved = G.saved || [], recs = r => r ? `${Math.round(r.speed)} km/h top · ${r.range.toLocaleString()} km range` : 'can\'t fly';
   const s = P.stats(G.build), canSave = !s.problems.length && s.cost <= budget();
   const row = (label, sub, b, btns, proven) => `<div class="slot${keyOf(sanitizeBuild(b)) === cur ? ' cur' : ''}${proven ? ' proven' : ''}"><div><b>${esc(label)}</b><small>${esc(buildLabel(b))} · ${money(P.stats(sanitizeBuild(b)).cost)}<br>${esc(sub)}</small></div><div class="slotb">${btns}</div></div>`;
-  let h = `<div class="saverow"><input id="saveName" maxlength="24" placeholder="Name this plane, e.g. Long Glider" aria-label="Plane name"><button id="saveBtn" ${canSave ? '' : 'disabled title="Only planes that can fly and that you can afford"'}>Save this plane</button></div><div id="saveMsg" class="dim" style="font-size:14px;min-height:1.2em"></div>`;
+  let h = `<div class="saverow"><input id="saveName" maxlength="24" placeholder="Name this plane, e.g. Long Glider" aria-label="Plane name"><button id="saveBtn" ${canSave ? '' : 'disabled title="Only planes that can take off and that you can afford"'}>Save this plane</button></div><div id="saveMsg" class="dim" style="font-size:14px;min-height:1.2em"></div>`;
   h += saved.length ? saved.map((x, i) => row(x.name, recs(recOf(x.build)), x.build, `<button data-load="${i}">${keyOf(sanitizeBuild(x.build)) === cur ? 'Loaded' : 'Load'}</button><button data-del="${i}" aria-label="Delete ${esc(x.name)}">✕</button>`)).join('') : '<p class="dim" style="margin:4px 0">No saved planes yet. Saved planes count on the class records board.</p>';
   const pv = ALLM.filter(m => (G.proven || {})[m.id]);
   if (pv.length) h += `<h4 style="margin:12px 0 6px">Proven planes <small class="dim">kept automatically each time you finish a mission</small></h4>` + pv.map(m => { const x = G.proven[m.id]; return row('✓ Flew ' + m.name, recs(recOf(x.build)), x.build, `<button data-revert="${m.id}">${keyOf(sanitizeBuild(x.build)) === cur ? 'Loaded' : 'Revert'}</button>`, true); }).join('');
@@ -1070,14 +1072,14 @@ function renderMissions() {
     <div class="dsec">Road to Toronto · ${setTxt(SETS[1])}</div>${MISSIONS.map(line).join('')}</div>`;
   // the selected flight, in plain words
   const sm = missionOf(selMission) || HOPS[0], [sst] = stat(sm), done = G.done.includes(sm.id), open = isOpen(sm), r = rOf(sm);
-  const canFly = !s.problems.length && s.cost <= budget();
+  const canFly = s.cost <= budget(), warnFly = s.problems.concat(s.notes)[0];
   const mine = (G.hopBest || {})[sm.id], cb = hopBests[sm.id];
   const times = sm.hop ? [mine ? 'Your best ' + fmtT(mine) : '', cb && cb.name ? 'Class best ' + fmtT(cb.secs) + ' (' + esc(cb.name) + ')' : ''].filter(Boolean).join(' · ') : '';
   const lockWhy = DEMO ? (sm.hop ? 'Sign in to fly this hop.' : 'Sign in for the long missions.') : lockReason(sm);
   const detail = `<div class="dsel"><div class="dselH"><span class="dcode">${codes[sm.id]}</span><h3>${esc(sm.name)}</h3><span class="dst ${stat(sm)[1]}">${sst}</span></div>
     <p class="droute">${sm.legs.map(a => esc(AIR[a].name)).join(' → ')} · ${Math.round(sm.km).toLocaleString()} km</p><p>${esc(sm.blurb)}</p>
     ${open ? `<p class="st ${done ? 'ok' : ''}">${done ? (sm.hop ? 'Done' : 'Completed') : 'First finish pays ' + money(sm.hop ? HOP_BONUS : MISSION_BONUS)}${r ? ' · ' + (r.ok ? (sm.hop ? '' : 'Your plane should make it: ') + esc(r.text) : 'Your plane: ' + esc(r.text)) : ''}${times ? ' · ' + times : ''}</p>
-    <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>${s.problems.length ? ` <button data-testfly="${AIR[sm.legs[0]].id}">Test it in Free fly</button><p class="dim" style="margin:6px 0 0">This design can't fly the mission yet (${esc(s.problems[0])}). A test flight costs nothing: see what happens, then fix it in the Hangar.</p>` : ''}` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
+    <button class="go" data-fly="${sm.id}" ${canFly ? '' : 'disabled'}>Fly ${codes[sm.id]}</button>${!canFly ? `<p class="dim" style="margin:6px 0 0">This plane costs ${money(s.cost)} and your budget is ${money(budget())}. You can only fly a plane you can afford.</p>` : warnFly ? `<p class="dim" style="margin:6px 0 0">⚠ ${esc(warnFly)} You can still try.</p>` : ''}` : `<p class="st lock">${ico('lock')} ${esc(lockWhy)}</p>`}</div>`;
   const wx = missionWx(sm), dp = missionDepart(sm), wxRow = `<div class="maprow wxrow"><svg viewBox="-12 -12 24 24" width="34" height="34" aria-hidden="true"><circle r="11" fill="none" stroke="currentColor" opacity=".35"/><text y="-6" font-size="6" text-anchor="middle" fill="currentColor">N</text><path d="M0 -8 L3 3 L0 1 L-3 3Z" fill="var(--sun)" transform="rotate(${wx.from + 180})"/></svg><span><b>${codes[sm.id]} today: take off ${hhmm(dp.h)} (${esc(dp.name.toLowerCase())}).</b> ${esc(wxText(wx))}.${wx.note ? ' ' + esc(wx.note) : ''} <small class="dim">Every flight has its own weather and time, and they change each day. The arrow shows where the wind blows to.</small></span></div>`;
   $('msel').innerHTML = detail + wxRow;
   $('mlist').innerHTML = board + (s.cost > budget() ? '<p class="tip">Your plane costs more than your budget. Answer questions in Ground school or choose cheaper parts in the Hangar.</p>' : '');
@@ -1088,11 +1090,11 @@ function renderMissions() {
 // ---------- Free fly: its own tab ----------
 function renderFree() {
   renderTop();
-  const sF = P.stats(G.build), canFree = true, testOnly = sF.problems.length > 0; // any design can be test flown, even one that won't fly: finding out why is part of the learning
+  const sF = P.stats(G.build), canFree = sF.cost <= budget(), warnF = sF.problems.concat(sF.notes)[0]; // any design flies, as long as it is paid for
   const here = id => peers.filter(pr => pr.presence && pr.presence.f && pr.presence.f.m === 'free' && !(pr.isMe && pr.sameTab) && nearestAir(pr.presence.f.x, pr.presence.f.y).id === id).length;
-  const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record and ${money(RING_PAY)} every time you finish it, or pick the same airport as your friends to fly together.${sF.cost > budget() ? ' <b>Test flights work even before you can afford the plane.</b>' : ''}</p>
+  const freeCard = `<div class="mission free"><div><h3>Pick an airport</h3><p>Take off from any airport. Fly the 12-ring course for a class record and ${money(RING_PAY)} every time you finish it, or pick the same airport as your friends to fly together.</p>${canFree ? '' : `<p class="testNote"><b>You can't afford this plane yet.</b> It costs ${money(sF.cost)} and your budget is ${money(budget())}. Pick cheaper parts in the Hangar, or earn more in Ground school. <button data-goto="hangar">Go to the Hangar</button></p>`}
     <div class="chips freeAirs">${Object.values(AIR).map(a => { const n = here(a.id); return `<button class="go" data-free="${a.id}" ${canFree ? '' : 'disabled'}>${esc(a.name)}${n ? ` <small>· ${n} flying</small>` : ''}</button>`; }).join('')}</div>
-    <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}</span>${testOnly ? `<p class="testNote"><b>Test flight.</b> The Hangar says: ${esc(sF.problems[0])} Try it anyway and see what happens. Test flights of a design with a problem don't count for records.</p>` : ''}</div></div>`;
+    <span class="st">${G.course ? 'Your best ring course: ' + fmtT(G.course.t) : 'No ring course time yet'}</span>${canFree && warnF ? `<p class="testNote"><b>The Hangar warns:</b> ${esc(warnF)} Try it and see what happens.</p>` : ''}</div></div>`;
   const sp = getSpot(), spA = sp ? nearestAir(spotXY(sp).x, spotXY(sp).y) : null;
   const spotCard = `<div class="mission free spotcard"><div><h3>My spot</h3><p>Mark your house, your school or a favourite place on the map, then fly over it.${sp ? ` Nearest airport: <b>${esc(spA.name)}</b>, ${Math.round(dist(spotXY(sp), spA) / 1000)} km away.` : ''}</p>
     <div class="chips"><button class="go" data-spot>${sp ? 'Change my spot' : 'Pick my spot on the map'}</button>${sp ? `<button data-free="${spA.id}" ${canFree ? '' : 'disabled'}>Free fly from ${esc(spA.name)}</button>` : ''}</div>
@@ -1108,7 +1110,6 @@ function listClick(e) {
   const mt = e.target.closest('[data-mt]'); if (mt) { mTab = mt.dataset.mt; try { localStorage.setItem('bf-mtab', mTab); } catch (er) { } return renderMissions(); }
   const f = e.target.closest('[data-fly]'); if (f && !f.disabled) return openBrief(f.dataset.fly);
   const fr = e.target.closest('[data-free]'); if (fr && !fr.disabled) return startFree(fr.dataset.free);
-  const tf = e.target.closest('[data-testfly]'); if (tf) return startFree(tf.dataset.testfly);
   if (e.target.closest('[data-spot]')) return openSpotMap();
   const g = e.target.closest('[data-goto]'); if (g) return show(g.dataset.goto);
   const c = e.target.closest('.mission[data-m],.drow[data-m]'); if (c) { selMission = c.dataset.m; renderMissions(); }
@@ -1145,7 +1146,7 @@ function flyRec(id, v) {
   F.recDirty = true;
 }
 function flyTrack(st, dt) {
-  if (DEMO || !F.sp || F.test) return; // a test flight of a design with a problem sets no records
+  if (DEMO || !F.sp) return;
   if (st.gam > -0.035) { F.sp.t += dt; F.sp.min = Math.min(F.sp.min, st.v); if (F.sp.t >= 5) { flyRec('fspeed', F.sp.min * 3.6); F.sp.t = 0; F.sp.min = Infinity; } }
   else { F.sp.t = 0; F.sp.min = Infinity; }
   flyRec('falt', st.h);
@@ -1621,15 +1622,17 @@ function paintRings() {
   (W3.rings || []).forEach((r, i) => { const m = r.userData.mat; m.color.setHex(i < F.ring ? 0x5fe08a : i === F.ring ? 0xffd23f : 0xffffff); m.opacity = i < F.ring ? 0.25 : i === F.ring ? 0.95 : 0.5; });
   if (W3.ringLabel && F.course) { const r = F.course[F.ring]; W3.ringLabel.position.set(r.x, r.h + RING_R + 40, -r.y); W3.ringLabel.userData.setText(r.name + (F.ring === 0 ? ': start the clock' : '')); }
 }
+const CANT_PAY = 'You can only fly a plane you can afford. Pick cheaper parts in the Hangar, or earn more in Ground school.';
 function startFlight(mid) {
   if (mid === 'free') {
     const s0 = P.stats(G.build);
+    if (s0.cost > budget()) return toast(CANT_PAY);
     buildWorld(); drawGround(null);
     const a = AIR[freeAir], ces = satOn(), gnd = ces ? a.elev : 0, q0 = spawnSpot(a);
     const m = { id: 'free', name: 'Free fly from ' + a.name, legs: [a.id, a.id], km: 0 };
     F = { free: true, ces, gnd, gndAhead: gnd, m, s: s0, leg: 1, t: 0, live: true, ap: false, apAlt: 900, warp: 1, paused: false, ceilT: 0, log: [], logT: 0, events: new Set(), maxH: 0,
       st: { x: q0.x, y: q0.y, h: gnd, gnd, v: 0, gam: 0, psi: a.rw, fuel: s0.fuelKg, onGround: true, dist: 0, rpm: 0 }, c: { th: 0, aoa: s0.inc, bank: 0, brake: false, gear: true, free: pilot() }, elev: 0, gamCmd: 0, rot: 0, gV: 0, gR: 0, last: {}, keys: {},
-      course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null, test: s0.problems.length > 0 };
+      course: buildCourse(a, a.rw, gnd), ring: 0, ringT0: null };
     setupWx(m, true, a, testWx || undefined); recStart();
     if (W3.plane && W3.plane.parent) W3.plane.parent.remove(W3.plane);
     W3.plane = M.plane(G.build); W3.fg.add(W3.plane); F.gearT = 0; makeShadow(); resetTraffic();
@@ -1644,14 +1647,15 @@ function startFlight(mid) {
     $('warpRow').innerHTML = [1, 2, 5, 20, 60, 120].map((w, i) => `<button data-w="${w}" aria-pressed="${w === 1}" title="Key ${i + 1}">${w}×</button>`).join('');
     $('pmRestart').textContent = 'Back to the runway';
     setRadarRanges(true); renderControls(); paintRings(); sendPresence(true); W3.camPos = null;
-    if (F.test) showWarn('amb', 'Test flight. The Hangar found a problem: ' + s0.problems[0] + ' See what happens!', 9);
+    const w0 = s0.problems.concat(s0.notes)[0]; if (w0) showWarn('amb', 'The Hangar warned: ' + w0 + ' See what happens!', 9);
     else showWarn('blu', 'Free fly: nothing costs money here. Fly all 12 rings in order to earn ' + money(RING_PAY) + ' and a course time, or meet classmates in the air.', 7);
     return;
   }
   $('pmRestart').textContent = 'Restart this flight'; setRadarRanges(false);
   if (W3.rings) { W3.rings.forEach(r => W3.scene.remove(r)); W3.rings = []; } if (W3.ringLabel) W3.ringLabel.visible = false;
   const m = missionOf(mid), s = P.stats(G.build);
-  if (!m || s.problems.length || s.cost > budget()) return;
+  if (!m) return;
+  if (s.cost > budget()) return toast(CANT_PAY);
   if (DEMO && !DEMO_MISSIONS.has(m.id)) return toast('The demo has two short hops. Sign in to fly them all.');
   buildWorld(); drawGround(m);
   const a = AIR[m.legs[0]], b = AIR[m.legs[1]];
@@ -2076,6 +2080,7 @@ function stepFlight(rdt) {
     const rn = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) / 0.707; };
     F.gV += -F.gV / 1.6 * rdt + sig * Math.sqrt(2 * rdt / 1.6) * rn();
     F.gR += -F.gR / 1.0 * rdt + 0.06 * s.rollAg * calm * Math.sqrt(2 * rdt) * rn();
+    if (st.v > s.vMax) c.bank += Math.sin(performance.now() / 28) * Math.min(0.03, 0.12 * (st.v / s.vMax - 1)); // too fast for a light body: it shakes
     st.gustA = Math.atan2(F.gV, Math.max(st.v, 10)) * 180 / Math.PI;
     c.bank = c.free ? wrapA(c.bank + F.gR * rdt) : clamp(c.bank + F.gR * rdt, -1.3, 1.3);
   } else st.gustA = 0;
@@ -2126,9 +2131,9 @@ function stepFlight(rdt) {
         F.ring++;
         if (F.ring >= F.course.length) {
           const t = F.t - F.ringT0, best = G.course && G.course.t;
-          if (!F.test && (!best || t < best)) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
-          if (!F.test) { G.earned += RING_PAY; save(); renderTop(); } // paid every time (a test-only design that can't really fly earns nothing)
-          showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + (F.test ? '' : ' +' + money(RING_PAY) + '.') + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
+          if (!best || t < best) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
+          G.earned += RING_PAY; save(); renderTop(); // paid every time
+          showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + ' +' + money(RING_PAY) + '.' + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
           F.ring = 0; F.ringT0 = null;
         } else if (F.ring > 1) showWarn('blu', r.name + ' ✓', 1.2);
         paintRings();
@@ -2190,7 +2195,7 @@ function bigTimer() {
   let lab = '', t = null, sub = '';
   if (F.free) {
     if (F.ringT0 === null) { el.hidden = true; return; }
-    const best = G.course && G.course.t; lab = 'Ring course'; t = F.t - F.ringT0; sub = (F.test ? 'test flight: no record' : best ? 'best ' + fmtT(best) : 'first try') + ' · ring ' + (F.ring + 1) + ' of ' + F.course.length;
+    const best = G.course && G.course.t; lab = 'Ring course'; t = F.t - F.ringT0; sub = (best ? 'best ' + fmtT(best) : 'first try') + ' · ring ' + (F.ring + 1) + ' of ' + F.course.length;
   } else {
     const mine = F.m.hop ? (G.hopBest || {})[F.m.id] : null, cb = F.m.hop ? hopBests[F.m.id] : null;
     lab = F.m.hop ? 'Hop time' : 'Flight time'; t = F.t;
@@ -2243,6 +2248,7 @@ function hud() {
   const now = performance.now(); const live = [];
   if (o.stalled) live.push(['red', 'STALL: push the nose down']);
   else if (F.c.aoa > P.A_STALL - 2 && !st.onGround) live.push(['amb', 'Stall warning']);
+  if (!st.onGround && st.v > s.vMax * 1.02) live.push(['amb', 'The body is shaking: too fast for this plane']);
   if (st.h > s.F.ceil) live.push(['red', 'No oxygen above ' + s.F.ceil + ' m: ' + Math.max(0, Math.round(120 - F.ceilT)) + ' s']);
   if (st.onGround && st.v > s.vStall * 1.15 && F.rot < Math.min(6, (P.A_STALL - 1.5 - s.inc) / 2)) live.push(['blu', 'Rotate: hold ' + upKey() + ' to lift off']);
   const l = landable(); if (l === 'ok') F.cleared = true; if (l) live.push(l === 'ok' ? ['blu', 'Cleared to land: press L'] : ['amb', l]);

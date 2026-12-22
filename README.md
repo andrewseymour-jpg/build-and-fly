@@ -105,7 +105,11 @@ Students don't have to do anything to get on the boards.
 ## Free fly and plane shape
 
 - **Free fly** (its own tab, next to Missions, together with My spot) starts at any airport and costs nothing: no fuel bill, no repairs, no log entry. A crash just puts you back on the runway. It has a 12-ring course; each student's best time is on the Ring course leaderboard. Classmates in free fly show on the radar, so this is where students meet up.
-- **Test any design.** Free fly takes any plane, even one the Hangar says can't fly (an engine too big for the body, too heavy to take off or to climb). Finding out what happens is part of the learning. A test flight of a design with a problem shows a "Test flight" note, sets no records and no ring-course time. Missions still need a design that works; when it doesn't, the selected flight offers "Test it in Free fly".
+- **Money is the only gate.** A student can fly any plane they can afford, on every flight, however odd it looks. A plane they can't afford doesn't fly anywhere, Free fly included, so ring-course records reward progress. The Hangar warns about bad designs but doesn't block them; the physics does the teaching:
+  - Wings too small for the weight never leave the runway.
+  - An engine too big for the body (one size or more) needs a heavy mount, adds drag, puts the balance point far off (slow nose, less lift, wider turns) and strains the body.
+  - The Pod and Trainer shake and stop gaining speed past about 290 and 380 km/h, less with an oversized engine (`shakeDrag` in `js/physics.js`).
+  - Big engines on small bodies also empty the tank in under a minute. Tanks bigger than the body can hold stay unavailable.
 - **Shape sliders** in the hangar:
   - **Nose cone** (blunt to pointed): less form drag and a later shock-wave drag rise, for a little more weight and cost.
   - **Tail size** (60–160 %): a bigger tail steadies pitch but adds drag and weight.
