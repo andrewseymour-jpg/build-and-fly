@@ -1901,6 +1901,7 @@ function pauseMenu(open) {
 }
 $('menuBtn').onclick = () => pauseMenu(true);
 $('pmResume').onclick = () => pauseMenu(false);
+$('pmMap').onclick = () => { pauseMenu(false); openSpotMap(); }; // the map pauses the flight itself, and resumes it when closed
 $('pmRestart').onclick = () => { if (F.free) { pauseMenu(false); return respawnFree('Back on the runway.'); } const id = F.m.id; pauseMenu(false); endFlight('quit', ''); closeFlight(); startFlight(id); };
 $('pmHangar').onclick = () => { pauseMenu(false); endFlight('quit', ''); closeFlight(); show('hangar'); };
 function toggleGear() {
