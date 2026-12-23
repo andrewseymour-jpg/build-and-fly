@@ -203,7 +203,7 @@ async function afterClassLogin() {
   const best = [remote, local].filter(x => x && x.v === 1).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
   G = Object.assign(fresh(), best || {}); G.build = sanitizeBuild(G.build);
   G.name = NET.profileName; G.cls = NET.classCode;
-  resetSchool(); rankSeen = null;
+  resetSchool(); rankSeen = null; TP.lock();
   backPaySets();
   try { localStorage.setItem('bf-lastcode', NET.classCode); } catch (e) { }
   netReady = true;
@@ -332,6 +332,17 @@ function renderParts(b, s) {
   if (nm) $('saveName').value = nm;
   const back = sel && $('parts').querySelector(sel); if (back) { back.focus({ preventScroll: true }); if (caret) back.setSelectionRange(caret[0], caret[1]); }
 }
+// Bills lower the budget, so a plane that takes nearly all of it can be out of reach after one flight.
+function spareWarning(b, s) {
+  const spare = budget() - s.cost, room = Math.max(0, G.earned - (G.spent || 0)); // bills never take the start money
+  if (DEMO || spare < 0 || !room) return '';
+  const m = nextFlight() || missionOf(selMission) || HOPS[0], r = est && estKey === keyOf(b) ? reachOf(m) : null;
+  const fuel = r && r.bill ? Math.min(room, Math.ceil(r.bill)) : 0, crash = Math.min(room, fuel + Math.max(25, Math.round(s.cost * REPAIR.crash)));
+  if (spare >= crash) return '';
+  const left = spare ? 'Only ' + money(spare) + ' left after this plane.' : 'This plane takes your whole budget.';
+  return left + (fuel > spare ? ` Fuel for ${m.name} is about ${money(fuel)}, so unless the flight pays you more than that, you can't afford this plane again until you earn more.`
+    : ` A crash would cost about ${money(crash)} in fuel and repairs, and then you couldn't afford this plane until you earn more.`);
+}
 function hangarNumbers(b, s) {
   // cost / budget
   const over = s.cost > budget();
@@ -340,7 +351,8 @@ function hangarNumbers(b, s) {
   // Money is the only gate: any plane you can pay for may fly, however badly. Problems and notes are fair warnings.
   const probs = s.problems.concat(s.notes); if (over) probs.unshift('Over budget by ' + money(s.cost - budget()) + '. Earn more in Ground school, or pick cheaper parts.');
   const lp = lastProven();
-  $('problems').innerHTML = probs.map(p => '⚠ ' + esc(p)).join('<br>') + (probs.length && lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '')
+  const thin = spareWarning(b, s);
+  $('problems').innerHTML = (thin ? `<span class="spareWarn">${esc(thin)}</span>` : '') + probs.map(p => '⚠ ' + esc(p)).join('<br>') + (probs.length && lp && keyOf(lp.build) !== keyOf(b) ? `<br><button class="revertBtn" data-revert="${lp.m}">Put back the plane that flew ${esc((missionOf(lp.m) || { name: '' }).name)}</button>` : '')
     + (over ? '' : `<span class="readyRow"><span>${probs.length ? 'You can still fly it and see what happens.' : 'Ready to fly.'}</span><button class="go" data-goto="missions">Fly →</button></span>`);
   $('problems').style.color = probs.length ? 'var(--bad)' : 'var(--ok)';
   const roll = isFinite(s.roll) ? Math.round(s.roll) + ' m' : 'never';
@@ -3287,7 +3299,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, get SM() { return SM; }, relOrigin: c => typeof relOrigin === "function" && relOrigin(c), endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
+if (/[?&]test\b/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, get SM() { return SM; }, relOrigin: c => typeof relOrigin === "function" && relOrigin(c), endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }

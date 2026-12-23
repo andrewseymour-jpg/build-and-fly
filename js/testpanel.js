@@ -24,7 +24,7 @@ globalThis.makeTestPanel = function (T) {
   function log(a) { T.G().test = true; T.log(a); }
   function draw(msg) {
     const wx = T.wx(), btn = (a, i, k) => `<button data-${k}="${i}" title="${esc(a[1])}">${esc(a[0])}</button>`;
-    $('tpBox').innerHTML = `<div class="spHead"><h2 style="margin:0">Teacher test panel</h2><button id="tpX" aria-label="Close">✕</button></div>
+    $('tpBox').innerHTML = `<div class="spHead"><h2 style="margin:0">Teacher test panel</h2><span style="display:flex;gap:8px"><button id="tpLock" title="Ask for the teacher password again next time">Lock</button><button id="tpX" aria-label="Close">✕</button></span></div>
       <p class="dim" style="margin:4px 0 12px">For trying every part of the game quickly. Each use is logged, and this account shows as a test account (🧪) in the teacher view and on the leaderboards.</p>
       <div class="tpRow">${ACTIONS.map((a, i) => btn(a, i, 'tpa')).join('')}</div>
       <h4>Weather on the next flight</h4><div class="tpRow">${WX.map(([v, t]) => `<button data-tpw="${v}" aria-pressed="${wx === v}">${t}</button>`).join('')}</div>
@@ -43,6 +43,7 @@ globalThis.makeTestPanel = function (T) {
       <p id="tpErr" style="color:var(--bad);min-height:1.2em;margin:8px 0 0">${esc(err || '')}</p>`;
     $('tp').classList.add('on'); setTimeout(() => $('tpPw').focus(), 0);
   }
+  function lock() { unlocked = false; $('tp').classList.remove('on'); }
   function guarded() {
     const NET = T.NET();
     // testPanelOpen in js/config.js: anyone (any account, the demo too) opens it with no password, while testing
@@ -61,6 +62,7 @@ globalThis.makeTestPanel = function (T) {
   document.addEventListener('click', e => {
     const t = e.target;
     if (t.closest('#tp')) {
+      if (t.id === 'tpLock') { lock(); return T.toast('Test panel locked.'); }
       if (t.id === 'tp' || t.id === 'tpX') return $('tp').classList.remove('on');
       const a = t.closest('[data-tpa]'); if (a) { const x = ACTIONS[+a.dataset.tpa]; return run(x[2], x[0]); }
       const f = t.closest('[data-tpf]'); if (f) { const x = FLY[+f.dataset.tpf]; if (!T.F() || !T.F().live) return draw('start a flight first'); $('tp').classList.remove('on'); return run(x[2], x[0]); }
@@ -77,5 +79,5 @@ globalThis.makeTestPanel = function (T) {
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('tp').classList.contains('on')) { e.stopPropagation(); $('tp').classList.remove('on'); } }, true);
   // in-flight shortcuts in the pause menu, once unlocked
-  return { pauseButtons: () => unlocked ? `<div class="pmTest"><b>Test</b>${FLY.map((a, i) => `<button data-pmtest="${i}">${esc(a[0])}</button>`).join('')}</div>` : '', unlocked: () => unlocked };
+  return { pauseButtons: () => unlocked ? `<div class="pmTest"><b>Test</b>${FLY.map((a, i) => `<button data-pmtest="${i}">${esc(a[0])}</button>`).join('')}</div>` : '', unlocked: () => unlocked, lock };
 };
