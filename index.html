@@ -325,14 +325,34 @@ body:has(#fly.on) #guide{display:none}
 #cloudFog{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0}
 #spotMap{position:fixed;inset:0;z-index:80;background:#03141ee6;display:grid;place-items:center}
 #spotMap[hidden]{display:none}
-.smBox{width:min(1100px,96vw);height:min(760px,94vh);display:grid;grid-template-rows:auto 1fr auto auto;gap:8px;background:var(--panel);border-radius:4px;padding:12px}
-.smTop,.smBot{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.smTop h3{margin:0}.smTop .go{margin-left:auto}
-#smHost{position:relative;min-height:0;border-radius:10px;overflow:hidden;background:#7fb8d8}
-#smHost canvas.chartmap{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
-.smZoom{position:absolute;right:10px;bottom:10px;display:grid;gap:6px}.smZoom button{width:42px;height:42px;font-size:22px;padding:0}
-.smBot input{width:160px}.smBot #smInfo{flex:1;color:var(--dim)}
-.smNote{margin:0;font-size:13px}
+.smBox{width:min(1240px,96vw);height:min(860px,95vh);display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--panel);border-radius:4px;overflow:hidden;box-shadow:0 18px 50px #0008}
+.smTop{display:flex;align-items:center;gap:12px;background:var(--sign);color:#fff;padding:8px 10px 8px 16px}
+.smTop h3{margin:0;color:var(--signY);letter-spacing:.07em;text-transform:uppercase;font-size:16px;display:flex;gap:8px;align-items:center}.smTop .go{margin-left:auto;min-height:38px;padding:4px 16px}
+#smHost{position:relative;min-height:0;overflow:hidden;background:#a9cfe0;isolation:isolate}
+#smHost [hidden]{display:none}
+.mpCv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}.mpCv.drag{cursor:grabbing}.mpCv:focus-visible{outline:3px solid var(--signY);outline-offset:-3px}
+.mpFind,.mpStyles,.mpSide,.mpCard,.mpMsg{position:absolute;z-index:2;box-shadow:0 2px 10px #0005;border-radius:3px}
+.mpFind{left:12px;top:12px;width:min(420px,calc(100% - 330px));display:flex;align-items:center;background:var(--panel);border:2px solid var(--sign);z-index:3}
+.mpIco{display:grid;place-items:center;width:40px;flex:none}
+#mpQ{flex:1;border:0;background:none;padding:8px 0;min-height:42px;outline:none;text-overflow:ellipsis}.mpFind:focus-within{outline:3px solid var(--signY)}
+.mpFind button{border:0;border-radius:0;min-height:42px}.mpFind .mpClr{background:none;padding:0 12px;color:var(--dim)}.mpFind .mpGo{background:var(--signY);color:var(--sign);align-self:stretch}.mpFind .mpGo:hover{background:#ffd633}
+.mpList{position:absolute;left:-2px;right:-2px;top:calc(100% + 4px);margin:0;padding:0;list-style:none;background:var(--panel);border:2px solid var(--sign);border-radius:3px;max-height:min(320px,46vh);overflow:auto;box-shadow:0 6px 18px #0005}
+.mpList li{padding:8px 12px;cursor:pointer;border-top:1px solid var(--line);line-height:1.3}.mpList li:first-child{border-top:0}.mpList li b{display:block;font-size:15px}.mpList li small{display:block;font-size:13px}
+.mpList li[data-r]:hover,.mpList li[aria-selected=true]{background:#fbf0c0}.mpList .mpTail{cursor:default;color:var(--dim);font-size:14px}
+.mpStyles{right:12px;top:12px;display:flex;background:var(--sign);padding:3px;gap:3px}
+.mpStyles button,.mpSide button{border:0;background:var(--sign);color:var(--signY);border-radius:2px}
+.mpStyles button{min-height:40px;padding:4px 13px;font-size:13px;letter-spacing:.05em}
+.mpStyles button:hover:not([aria-pressed=true]),.mpSide button:hover:not(:disabled){background:#333}.mpStyles button[aria-pressed=true]{background:var(--signY);color:var(--sign)}
+.mpSide{right:12px;bottom:34px;display:grid;background:var(--sign);padding:3px;gap:3px}.mpSide button{width:44px;min-height:44px;padding:0;display:grid;place-items:center}.mpSide button:disabled{opacity:.35;cursor:default}.mpSide .gap{border-top:1px solid #555;margin-top:2px}
+.mpCard{left:12px;bottom:34px;max-width:min(460px,calc(100% - 90px));background:var(--panel);border:2px solid var(--sign);padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.mpCard p{margin:0;flex:1}.mpCard>div{flex:1 1 150px}.mpCard small{display:block;line-height:1.3}.mpCard button{min-height:40px;padding:4px 12px}.mpCard [data-c=x]{border:0;background:none}
+.mpMsg{left:50%;top:70px;transform:translateX(-50%);background:var(--sign);color:#fff;padding:8px 14px;font-size:14px;max-width:min(460px,80%)}
+.mpFoot{position:absolute;left:0;right:0;bottom:0;z-index:1;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none;font-size:12px;color:#18232c}
+.mpScale{background:#fffdf7e0;padding:3px 8px;display:flex;align-items:center;gap:7px}.mpScale i{display:block;height:6px;border:2px solid #18232c;border-top:0}.mpScale b{font-family:B612,sans-serif}
+.mpCred{background:#fffdf7e0;padding:2px 8px;pointer-events:auto}.mpCred a{color:var(--aero)}
+.smBot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 14px}
+.smBot label{display:flex;align-items:center;gap:8px;font-weight:700}.smBot input{width:170px}.smBot #smInfo{flex:1 1 260px}
+.smNote{margin:0;font-size:13px;flex-basis:100%;line-height:1.4}
+@media (max-width:760px){.smBox{width:100vw;height:100dvh;border-radius:0}.mpFind{width:calc(100% - 24px)}.mpStyles{top:66px}.mpMsg{top:122px}.smNote{font-size:12px}}
 .spotcard .st b{color:#ff8fca}
 #tunnel.on{display:grid;grid-template-columns:210px minmax(0,1fr) 320px;gap:14px;height:calc(100vh - 96px);min-height:520px}
 #tnParts{display:flex;flex-direction:column;gap:4px;overflow:auto;padding-right:4px}
@@ -631,10 +651,10 @@ details.whyF .tip{margin-top:6px}
 </div>
 
 <div id="spotMap" role="dialog" aria-modal="true" aria-labelledby="smHead" hidden><div class="smBox">
-  <div class="smTop"><h3 id="smHead">My spot</h3><span id="smHelp" class="dim"></span><button class="go" id="smDone">Done</button></div>
+  <div class="smTop"><h3 id="smHead">My spot</h3><button class="go" id="smDone">Done</button></div>
   <div id="smHost"></div>
-  <div class="smBot"><label>Name <input type="text" id="smName" maxlength="24" placeholder="Home" autocomplete="off"></label><span id="smInfo"></span><button id="smClear">Remove my spot</button></div>
-  <p class="dim smNote">Your spot is saved on this computer only: it is never sent to your teacher or classmates. Classmates can see your plane on their radar while you fly, so pick a landmark nearby if you'd rather not show your street.</p>
+  <div class="smBot"><label>Name <input type="text" id="smName" maxlength="24" placeholder="Home" autocomplete="off"></label><span id="smInfo" class="dim" role="status"></span><button id="smClear">Remove my spot</button>
+  <p class="dim smNote">Your spot is saved on this computer only: it is never sent to your teacher or classmates. An address you search for goes to a map search service (Government of Canada or Cesium), without your name. Classmates can see your plane on their radar while you fly, so pick a landmark nearby if you'd rather not show your street.</p></div>
 </div></div>
 
 <div class="overlay" id="signin"><div class="dialog signDlg">
@@ -682,16 +702,17 @@ details.whyF .tip{margin-top:6px}
 <div id="bonus"></div>
 
 <script src="lib/three.min.js"></script>
-<script src="js/config.js?v=2026-12-22n"></script>
-<script src="js/net.js?v=2026-12-22n"></script>
-<script src="js/terrain.js?v=2026-12-22n"></script>
-<script src="js/geo.js?v=2026-12-22n"></script>
-<script src="js/physics.js?v=2026-12-22n"></script>
-<script src="js/questions.js?v=2026-12-22n"></script>
-<script src="js/models.js?v=2026-12-22n"></script>
-<script src="js/sound.js?v=2026-12-22n"></script>
-<script src="js/tunnel.js?v=2026-12-22n"></script>
-<script src="js/testpanel.js?v=2026-12-22n"></script>
-<script src="js/main.js?v=2026-12-22n"></script>
+<script src="js/config.js?v=2026-12-23a"></script>
+<script src="js/net.js?v=2026-12-23a"></script>
+<script src="js/terrain.js?v=2026-12-23a"></script>
+<script src="js/map.js?v=2026-12-23a"></script>
+<script src="js/geo.js?v=2026-12-23a"></script>
+<script src="js/physics.js?v=2026-12-23a"></script>
+<script src="js/questions.js?v=2026-12-23a"></script>
+<script src="js/models.js?v=2026-12-23a"></script>
+<script src="js/sound.js?v=2026-12-23a"></script>
+<script src="js/tunnel.js?v=2026-12-23a"></script>
+<script src="js/testpanel.js?v=2026-12-23a"></script>
+<script src="js/main.js?v=2026-12-23a"></script>
 </body>
 </html>

@@ -105,39 +105,28 @@ globalThis.makeTerrain = function (cfg) {
   T.weather = function (k) { if (!T.ready) return; k = Math.round(k * 20) / 20; if (k === fogK) return; fogK = k; T.viewer.scene.fog.density = 1.6e-4 + k * 1.1e-3; };
     T.render = function () { if (!T.ready) return; T.viewer.resize(); T.viewer.render(); };
 
-  // A flat satellite map with street and town names, for finding your house. Click to drop a pin.
-  // o: { spot: {lon, lat, name}, plane: {lon, lat}, airports: [{lon, lat, name}], onPick(lon, lat) }
-  // Returns { setSpot(lon, lat, name), close() }. Only works once the satellite terrain has loaded.
-  T.openMap = function (host, o) {
-    if (!T.ready || !C) return null;
-    const v = new C.Viewer(host, {
-      sceneMode: C.SceneMode.SCENE2D, mapProjection: new C.WebMercatorProjection(),
-      baseLayer: C.ImageryLayer.fromWorldImagery({ style: C.IonWorldImageryStyle.AERIAL_WITH_LABELS }),
-      terrainProvider: new C.EllipsoidTerrainProvider(), geocoder: true,
-      animation: false, timeline: false, baseLayerPicker: false, homeButton: false, sceneModePicker: false,
-      navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false, msaaSamples: 1,
-    });
-    v.scene.globe.enableLighting = false;
-    const css = c => C.Color.fromCssColorString(c);
-    const lbl = (text, col) => ({ text, font: '600 15px sans-serif', fillColor: C.Color.WHITE, outlineColor: css(col), outlineWidth: 4, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -20), disableDepthTestDistance: Infinity });
-    for (const a of o.airports || []) v.entities.add({ position: C.Cartesian3.fromDegrees(a.lon, a.lat), point: { pixelSize: 10, color: css('#0b3d57'), outlineColor: C.Color.WHITE, outlineWidth: 2 }, label: lbl('✈ ' + a.name, '#0b3d57') });
-    if (o.plane) v.entities.add({ position: C.Cartesian3.fromDegrees(o.plane.lon, o.plane.lat), point: { pixelSize: 14, color: css('#ffd23f'), outlineColor: css('#0b2533'), outlineWidth: 3 }, label: lbl('You are here', '#7a5c00') });
-    let pin = null;
-    const setSpot = (lon, lat, name) => {
-      if (pin) v.entities.remove(pin); pin = null;
-      if (typeof lon !== 'number') return;
-      pin = v.entities.add({ position: C.Cartesian3.fromDegrees(lon, lat), point: { pixelSize: 16, color: css('#ff3fa4'), outlineColor: C.Color.WHITE, outlineWidth: 3 }, label: lbl(name || 'My spot', '#a0005a') });
-    };
-    if (o.spot) setSpot(o.spot.lon, o.spot.lat, o.spot.name);
-    const h = new C.ScreenSpaceEventHandler(v.scene.canvas);
-    h.setInputAction(e => {
-      const c = v.camera.pickEllipsoid(e.position, v.scene.globe.ellipsoid); if (!c) return;
-      const g = C.Cartographic.fromCartesian(c), lon = C.Math.toDegrees(g.longitude), lat = C.Math.toDegrees(g.latitude);
-      if (o.onPick) o.onPick(lon, lat);
-    }, C.ScreenSpaceEventType.LEFT_CLICK);
-    const f = o.spot || o.plane;
-    v.camera.setView({ destination: f ? C.Cartesian3.fromDegrees(f.lon, f.lat, o.spot ? 6000 : 60000) : C.Rectangle.fromDegrees(-66.6, 43.3, -59.7, 47.3) });
-    return { setSpot, close() { h.destroy(); v.destroy(); } };
+  // Satellite photos with street names for the flat map (js/map.js), one square tile at a time.
+  // The photo service is opened once per visit and shared, because Cesium ion counts each opening.
+  let flat = null;
+  T.tiles = function () {
+    if (cfg.satTiles) return Promise.resolve({ max: 19, tile: (z, x, y) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = cfg.satTiles.replace('{z}', z).replace('{x}', x).replace('{y}', y); }) });
+    if (!T.available) return Promise.reject(new Error('The satellite map isn\'t set up in this copy of the game.'));
+    if (!loading) return Promise.reject(new Error('The satellite map could not load' + (T.failed ? ': ' + T.failed.slice(0, 120) : '.')));
+    return flat || (flat = loading.then(() => C.createWorldImageryAsync({ style: C.IonWorldImageryStyle.AERIAL_WITH_LABELS })).then(p => {
+      const off = Math.round(Math.log2(p.tilingScheme.getNumberOfXTilesAtLevel(0))); // Bing's level 0 is 2 × 2 tiles
+      return { max: (p.maximumLevel || 18) + off, tile: async (z, x, y) => upright(await p.requestImage(x, y, z - off)) };
+    }).catch(e => { flat = null; throw e; }));
+  };
+  // Cesium hands photos over upside down when they are ImageBitmaps (that is how WebGL wants them)
+  function upright(img) {
+    if (!img) throw new Error('no tile');
+    if (!(typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap)) return img;
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.translate(0, c.height); g.scale(1, -1); g.drawImage(img, 0, 0); if (img.close) img.close(); return c;
+  }
+  // Address search through the same Cesium account, when the first service finds nothing
+  T.lookup = async function (q) {
+    const r = await new C.IonGeocoderService({ scene: T.viewer.scene }).geocode(q);
+    return (r || []).map(a => { const d = a.destination, rect = d && d.west !== undefined, c = rect ? C.Rectangle.center(d) : C.Cartographic.fromCartesian(d), n = String(a.displayName || ''), k = n.indexOf(','); return { name: k > 0 ? n.slice(0, k) : n, sub: k > 0 ? n.slice(k + 1).trim() : '', lon: C.Math.toDegrees(c.longitude), lat: C.Math.toDegrees(c.latitude), z: rect ? Math.max(9, Math.min(17, Math.log2(2 * Math.PI / Math.max(d.width, 1e-6)))) : 16 }; });
   };
   return T;
 };

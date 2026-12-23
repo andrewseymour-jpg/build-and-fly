@@ -1861,9 +1861,9 @@ const spotXY = sp => { const [x, y] = toXY(sp.lon, sp.lat); return { x, y }; };
 let SM = null;
 function spotInfo() {
   const sp = getSpot();
-  if (!sp) { $('smInfo').textContent = 'No spot yet: click the map to drop your pin.'; return; }
+  if (!sp) { $('smInfo').textContent = 'Search for an address, or click the map to drop your pin.'; return; }
   const p = spotXY(sp), a = nearestAir(p.x, p.y);
-  $('smInfo').textContent = (sp.name || 'My spot') + ' saved. Nearest airport: ' + a.name + ', ' + Math.round(dist(p, a) / 1000) + ' km away. In flight it shows as a pink beacon and on your radar.';
+  $('smInfo').textContent = (sp.name || 'My spot') + ' is saved. Nearest airport: ' + a.name + ', ' + Math.round(dist(p, a) / 1000) + ' km away. In flight it is a pink beacon.';
 }
 function openSpotMap() {
   if (SM) return;
@@ -1872,17 +1872,23 @@ function openSpotMap() {
   const sp = getSpot(), host = $('smHost'); host.innerHTML = '';
   $('smName').value = sp ? sp.name || '' : '';
   $('spotMap').hidden = false;
-  const plane = flying ? (([lon, lat]) => ({ lon, lat }))(fromXY(F.st.x, F.st.y)) : null;
-  const pick = (lon, lat) => {
-    if (lon < BB.w + 0.5 || lon > BB.e - 0.5 || lat < BB.s + 0.3 || lat > BB.n - 0.3) { $('smInfo').textContent = 'That is outside the area you can fly in (eastern Canada, Toronto to Cape Breton).'; return; }
-    const name = $('smName').value.trim() || 'Home';
-    putSpot({ lon: +lon.toFixed(5), lat: +lat.toFixed(5), name }); SM.setSpot(lon, lat, name); spotInfo();
-  };
-  const opts = { spot: sp, plane, airports: Object.values(AIR).map(a => ({ lon: a.lon, lat: a.lat, name: a.name })), onPick: pick };
-  let m = null; try { m = TER.ready ? TER.openMap(host, opts) : null; } catch (e) { console.warn('Satellite map view failed', e); host.innerHTML = ''; m = null; }
-  SM = m || chartMap(host, opts); SM.was = was; SM.flying = flying;
-  $('smHelp').textContent = m ? 'Type a town in the search box or zoom in (scroll or pinch), then click to drop your pin.' : 'Scroll or use + and − to zoom, drag to move, then click to drop your pin.' + (TER.available && !TER.failed && mapPref() !== 'chart' ? ' The satellite map (streets and houses) appears here once it has loaded.' : '');
-  spotInfo(); $('smDone').focus();
+  const plane = flying ? (([lon, lat]) => ({ lon, lat, hdg: F.st.psi }))(fromXY(F.st.x, F.st.y)) : null;
+  $('smHead').textContent = flying ? 'Map' : 'My spot'; $('smDone').textContent = flying ? 'Back to flying' : 'Done';
+  SM = makeMap(host, {
+    spot: sp, plane, route: flying && !F.free ? F.m.legs.map(a => [AIR[a].lon, AIR[a].lat]) : null, bounds: BB,
+    airports: Object.values(AIR).map(a => ({ lon: a.lon, lat: a.lat, name: a.name, code: a.code })), towns: TOWNS.map(([name, lon, lat]) => ({ name, lon, lat })),
+    style: lsGet('bf-mapstyle', TER.available && !TER.failed ? 'sat' : 'road'), onStyle: v => lsSet('bf-mapstyle', v),
+    sat: () => TER.tiles(), roadTiles: CFG.roadTiles, lookup: TER.ready ? q => TER.lookup(q) : null,
+    chart: (ctx, proj, W, H, z, names) => {
+      drawGeo(ctx, proj, { W, H, water: '#a9cfe0', land: '#efe6cc', border: '#8a7f6a', coast: '#5f8fa8', rivers: z > 9 ? 3 : 2 });
+      if (names) { ctx.textBaseline = 'middle'; const ports = Object.values(AIR); // a town beside an airport is named by the airport's sign
+         for (const [n, lo, la, sz] of TOWNS) { const [x, y] = proj(lo, la); if (x < -50 || y < -20 || x > W + 50 || y > H + 20 || (sz < 2 && z < 6.8) || ports.some(a => { const q = proj(a.lon, a.lat); return Math.abs(q[0] - x) < 90 && Math.abs(q[1] - y) < 26; })) continue; ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(x, y, 2 + sz, 0, 7); ctx.fill(); ctx.font = '600 ' + (12 + sz * 2) + 'px B612, sans-serif'; ctx.fillText(n, x + 6, y - 9); } }
+    },
+    // clicking the map keeps the name you gave your spot; "Make this my spot" uses the place that was found
+    onPick: (lon, lat, found) => { const name = $('smName').value.trim() || (found || 'Home').slice(0, 24); $('smName').value = name; putSpot({ lon: +lon.toFixed(5), lat: +lat.toFixed(5), name }); SM.setSpot(lon, lat, name); spotInfo(); },
+  });
+  SM.was = was; SM.flying = flying;
+  spotInfo();
 }
 function closeSpotMap() {
   if (!SM) return;
@@ -1895,40 +1901,8 @@ function closeSpotMap() {
 $('smDone').onclick = closeSpotMap;
 $('smClear').onclick = () => { putSpot(null); if (SM) SM.setSpot(null); $('smName').value = ''; spotInfo(); };
 $('smName').oninput = () => { const sp = getSpot(); if (!sp) return; sp.name = $('smName').value.trim() || 'Home'; putSpot(sp); if (SM) SM.setSpot(sp.lon, sp.lat, sp.name); spotInfo(); };
-addEventListener('keydown', e => { if (SM && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeSpotMap(); } }, true);
+addEventListener('keydown', e => { if (SM && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!SM.esc()) closeSpotMap(); } }, true);
 $('mapBtn').onclick = openSpotMap;
-// The map without satellite: our chart, with pan and zoom
-function chartMap(host, o) {
-  const cv = document.createElement('canvas'); cv.className = 'chartmap'; host.appendChild(cv);
-  const zb = document.createElement('div'); zb.className = 'smZoom'; zb.innerHTML = '<button data-z="1.8" aria-label="Zoom in">+</button><button data-z="0.55" aria-label="Zoom out">−</button>'; host.appendChild(zb);
-  let spot = o.spot ? Object.assign({}, o.spot) : null;
-  const f = o.spot || o.plane || { lon: -63.9, lat: 45.1 };
-  let [cx, cy] = toXY(f.lon, f.lat), k = o.spot ? 0.012 : 0.0016; // pixels per metre
-  const KMIN = 0.0004, KMAX = 0.05;
-  const draw = () => {
-    const dpr = Math.min(2, devicePixelRatio || 1), W = host.clientWidth, H = host.clientHeight; if (!W || !H) return;
-    cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const proj = (lo, la) => { const [x, y] = toXY(lo, la); return [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k]; };
-    drawGeo(ctx, proj, { W, H, water: '#7fb8d8', land: '#efe6cc', border: '#8a7f6a', coast: '#5f8fa8', rivers: k > 0.004 ? 3 : 2 });
-    ctx.textBaseline = 'middle';
-    for (const [n, lo, la, sz] of TOWNS) { const [x, y] = proj(lo, la); if (x < -50 || y < -20 || x > W + 50 || y > H + 20) continue; if (sz < 2 && k < 0.0012) continue; ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(x, y, 2 + sz, 0, 7); ctx.fill(); ctx.font = '600 ' + (12 + sz * 2) + 'px B612, sans-serif'; ctx.fillText(n, x + 6, y - 8); }
-    ctx.font = '700 15px B612, sans-serif';
-    for (const a of o.airports || []) { const [x, y] = proj(a.lon, a.lat); ctx.fillStyle = '#0b3d57'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.fillText('✈ ' + a.name, x + 9, y + 10); }
-    if (o.plane) { const [x, y] = proj(o.plane.lon, o.plane.lat); ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#0b2533'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#0b2533'; ctx.fillText('You are here', x + 11, y - 10); }
-    if (spot) { const [x, y] = proj(spot.lon, spot.lat); ctx.fillStyle = '#ff3fa4'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - 18, 9, Math.PI * 0.75, Math.PI * 2.25); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#7a0046'; ctx.font = '700 17px B612, sans-serif'; ctx.fillText(spot.name || 'My spot', x + 12, y - 18); }
-    ctx.fillStyle = '#0b2533aa'; ctx.font = '700 13px B612, sans-serif'; const km = 100 / k / 1000; ctx.fillText((km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(km < 10 ? 1 : 0) + ' km') + ' ⟷ 100 px', 10, H - 14);
-  };
-  const toLL = (px, py) => { const W = host.clientWidth, H = host.clientHeight; return fromXY(cx + (px - W / 2) / k, cy - (py - H / 2) / k); };
-  const zoomAt = (f, px, py) => { const W = host.clientWidth, H = host.clientHeight, nk = clamp(k * f, KMIN, KMAX); const mx = cx + (px - W / 2) / k, my = cy - (py - H / 2) / k; k = nk; cx = mx - (px - W / 2) / k; cy = my + (py - H / 2) / k; draw(); };
-  let drag = null;
-  cv.addEventListener('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY, cx, cy, moved: 0 }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy)); cx = drag.cx - dx / k; cy = drag.cy + dy / k; draw(); });
-  cv.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && d.moved < 6) { const [lon, lat] = toLL(e.offsetX, e.offsetY); o.onPick && o.onPick(lon, lat); } });
-  cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.offsetX, e.offsetY); }, { passive: false });
-  zb.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) zoomAt(+b.dataset.z, host.clientWidth / 2, host.clientHeight / 2); });
-  addEventListener('resize', draw); requestAnimationFrame(draw);
-  return { setSpot(lon, lat, name) { spot = typeof lon === 'number' ? { lon, lat, name } : null; draw(); }, close() { removeEventListener('resize', draw); } };
-}
 // In flight: a slim pink beacon over your spot, with its name and distance
 function placeSpot() {
   if (!W3.built) return;
@@ -3313,7 +3287,7 @@ function start(data) {
   loadTerrain();
 }
 // for automated tests only (index.html?test): reach the flight state without flying a whole hop by hand
-if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, relOrigin: c => typeof relOrigin === "function" && relOrigin(c), endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
+if (/[?&]test\b/.test(location.search)) globalThis.__bfTest = { get F() { return F; }, get W3() { return W3; }, get G() { return G; }, get peers() { return peers; }, get SM() { return SM; }, relOrigin: c => typeof relOrigin === "function" && relOrigin(c), endFlight, startFlight, target: () => target(), setupWx, missionOf, AIR };
 window.claude?.hot?.snapshot?.(() => ({ G, screen }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 }
