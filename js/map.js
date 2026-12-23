@@ -219,12 +219,14 @@ globalThis.makeMap = function (host, o) {
     try {
       const r = await fetch('https://geolocator.api.geo.ca/?lang=en&keys=nominatim,locate,geonames&q=' + encodeURIComponent(q), { signal: ctl.signal }); if (!r.ok) throw new Error('search ' + r.status);
       const j = await r.json(), l = Array.isArray(j) ? j : j.results || j.items || [];
-      return l.map(a => {
+      // a postal code is known by its first half only; the rest of such an answer is look-alike names
+      const post = /^[a-z]\d[a-z]\s*(\d[a-z]\d)?$/i.test(q);
+      return (post ? l.filter(a => String(a.category) === 'PostalCode') : l).map(a => {
         const g = (a.geometry && a.geometry.coordinates) || [], lon = +(a.lng ?? a.lon ?? a.longitude ?? g[0]), lat = +(a.lat ?? a.latitude ?? g[1]);
         const full = String(a.name || a.title || a.display_name || '').trim(), prov = a.province && typeof a.province === 'object' ? a.province.name || a.province.code || '' : a.province || '', cat = Array.isArray(a.category) ? a.category[0] : a.category;
-        const cut = full.indexOf(',', /^\d+[A-Za-z]?,/.test(full) ? full.indexOf(',') + 1 : 0), rest = cut > 0 ? full.slice(cut + 1).trim() : '';
+        const cut = full.indexOf(',', /^\d+[A-Za-z]?,/.test(full) ? full.indexOf(',') + 1 : 0), rest = (cut > 0 ? full.slice(cut + 1).trim() : '').replace(/^(\d+[A-Za-z]?), */, '$1 ');
         const b = Array.isArray(a.bbox) && a.bbox.length === 4 ? Math.max(Math.abs(a.bbox[2] - a.bbox[0]), Math.abs(a.bbox[3] - a.bbox[1])) : 0;
-        return { name: (cut > 0 ? full.slice(0, cut) : full).replace(/^(\d+[A-Za-z]?), */, '$1 '), sub: [rest, prov && !rest.includes(prov) ? prov : '', !rest && typeof cat === 'string' ? cat : ''].filter(Boolean).join(' · '), lon, lat, z: b > 0 ? clamp(Math.log2(360 / b) - 0.5, 9, 17) : 16 };
+        return { name: (cut > 0 ? full.slice(0, cut) : full).replace(/^(\d+[A-Za-z]?), */, '$1 '), sub: [rest, prov && !rest.includes(prov) ? prov : '', !rest && typeof cat === 'string' ? (cat === 'PostalCode' ? 'Postal code area (the first three characters)' : cat) : ''].filter(Boolean).join(' · '), lon, lat, z: b > 0 ? clamp(Math.log2(360 / b) - 0.5, 9, 17) : 16 };
       });
     } finally { clearTimeout(t); }
   }
@@ -237,7 +239,7 @@ globalThis.makeMap = function (host, o) {
       try { const r = await f(q), good = r.filter(a => a.name && isFinite(a.lon) && isFinite(a.lat)); any += good.length; l = good.filter(a => inside(a.lon, a.lat)); } catch (e) { down++; console.warn('Address search:', e && e.message); }
     }
     if (dead || me !== ask) return;
-    const seen = new Set(); l = near(q).concat(l).filter(a => { const k = plain(a.name) + '|' + a.lon.toFixed(3) + a.lat.toFixed(3); return !seen.has(k) && seen.add(k); }).slice(0, 7);
+    const seen = new Set(); l = near(q).concat(l).filter(a => { const k = plain(a.name + '|' + (a.sub || '')); return !seen.has(k) && seen.add(k); }).slice(0, 7);
     show(l, l.length ? '' : any ? 'Only found outside the area you can fly in. Add the town, for example “12 Main St, Truro”.' : down ? 'The address search can\'t be reached right now. Move and zoom the map instead.' : 'Nothing found. Try the street and the town, for example “12 Main St, Truro”.');
     if (l.length === 1) open_(l[0]);
   }
