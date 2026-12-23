@@ -232,7 +232,7 @@ globalThis.makeTunnel = function (deps) {
 
   function rebuildPlane() {
     s = P.stats(S.b); geo = geom(); S.dirty = false;
-    if (plane) rig.remove(plane);
+    M.drop(plane);
     plane = M.plane(S.b); plane.position.y = 0; rig.add(plane);
     M.setGear(plane, S.gear ? 0 : 1);
     if (!labels.lo.parent) { rig.add(labels.lo); rig.add(labels.hi); }
@@ -242,7 +242,7 @@ globalThis.makeTunnel = function (deps) {
   // ---------- The drag arrow for the selected part ----------
   let handle = null;
   function placeHandle() {
-    while (handleG.children.length) handleG.remove(handleG.children[0]); hMesh = []; handle = null;
+    while (handleG.children.length) M.drop(handleG.children[0]); hMesh = []; handle = null;
     const p = PART[S.sel]; if (!p || !p.at) return;
     const a = p.at(geo), g = new T.Group(), m = new T.MeshBasicMaterial({ color: 0xff3fa4 }), m2 = new T.MeshBasicMaterial({ color: 0xffffff });
     // a double-headed arrow: drag along it
@@ -644,7 +644,7 @@ globalThis.makeTunnel = function (deps) {
     else {
       h += `<p class="tnRes ${k.ok ? 'good' : 'bad'}"><b>${k.ok ? '✓ Your prediction was right!' : '✗ Not what you predicted.'}</b> ${k.ok ? '' : 'You said “' + c.opts[k.pick] + '”. '}The tunnel says: <b>${c.opts[k.right]}</b>.${k.gain ? ' <span class="pay">+$' + k.gain + '</span>' : ''}</p>
         <p class="tnMeasure">${c.show(k.A, k.B, k.r)}</p><p>${c.why}</p>
-        <label class="tnWhy">Explain it in your own words (your teacher reads these):<textarea id="tnWhyTxt" rows="2" maxlength="400" placeholder="It happened because…">${k.note || ''}</textarea></label>
+        <label class="tnWhy">Explain it in your own words (your teacher reads these):<textarea id="tnWhyTxt" rows="2" maxlength="400" placeholder="It happened because…">${(k.draft === undefined ? k.note || '' : k.draft).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</textarea></label>
         <div class="tnBtns"><button id="tnWhySave">Save my explanation</button>${i < CHALL.length - 1 ? '<button class="go" id="tnNextCh">Next challenge ›</button>' : ''}<button id="tnAgain">Try it again</button></div>`;
     }
     return h + '</div>';
@@ -734,6 +734,7 @@ globalThis.makeTunnel = function (deps) {
     });
     els.info.addEventListener('input', e => {
       const p = PART[S.sel];
+      if (e.target.id === 'tnWhyTxt' && S.ch) { S.ch.draft = e.target.value; return; } // kept if the panel is redrawn
       if (S.ch && S.ch.phase === 'run') return;
       if (e.target.id === 'tnRange') { setV(p.key, +e.target.value); $q('#tnVal').textContent = p.fmt(getV(p.key)); }
       if (e.target.id === 'tnGear') { S.gear = e.target.checked; M.setGear(plane, S.gear ? 0 : 1); }

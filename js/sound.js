@@ -54,7 +54,9 @@ globalThis.makeSound = function () {
   const wake = () => { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => { }); };
   addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true);
 
-  const set = (p, v, tc) => p.setTargetAtTime(v, ctx.currentTime, tc || 0.08);
+  // only send a value when it changed enough to hear (this runs for about 15 settings every frame)
+  const sent = new Map();
+  const set = (p, v, tc) => { const was = sent.get(p); if (was !== undefined && Math.abs(v - was) <= Math.abs(was) * 0.002) return; sent.set(p, v); p.setTargetAtTime(v, ctx.currentTime, tc || 0.08); };
   return {
     get muted() { return muted; },
     setMuted(m) { muted = !!m; try { localStorage.setItem(KEY, muted ? 'off' : 'on'); } catch (e) { } if (ctx && nodes) set(nodes.master.gain, 0, 0.05); },

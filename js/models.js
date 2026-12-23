@@ -447,9 +447,9 @@
     geo.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
     const m = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }));
     m.userData.paint = (top, mid, bot) => {
-      const a = new T.Color(top), b = new T.Color(mid), c = new T.Color(bot), col = geo.attributes.color;
+      const a = new T.Color(top), b = new T.Color(mid), c = new T.Color(bot), cc = new T.Color(), col = geo.attributes.color;
       for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i) / 450000; const cc = y > 0.15 ? b.clone().lerp(a, Math.min(1, (y - 0.15) / 0.6)) : c.clone().lerp(b, Math.max(0, (y + 0.1) / 0.25));
+        const y = p.getY(i) / 450000; if (y > 0.15) cc.copy(b).lerp(a, Math.min(1, (y - 0.15) / 0.6)); else cc.copy(c).lerp(b, Math.max(0, (y + 0.1) / 0.25));
         col.setXYZ(i, cc.r, cc.g, cc.b);
       }
       col.needsUpdate = true;
@@ -458,5 +458,14 @@
     return m;
   }
 
-  globalThis.Models = { PAINTS, plane, animate, jets, setGear, ring, hillGeo, cloudGeo, city, airport, treeGeo, forestGeo, wallGeo, roofGeo, boatGeo, turbineGeo, rotorGeo, lighthouse, windsock, mergeGeos, beacon, label, sky, mat };
+  // Take a model out of its scene and free its memory on the graphics card (shapes and label pictures).
+  // Shared shapes and materials stay, and so do compiled shaders, so the next model of the same kind appears at once.
+  const sharedGeo = g => Object.values(geoCache).includes(g);
+  function drop(o) {
+    if (!o) return;
+    if (o.parent) o.parent.remove(o);
+    o.traverse(x => { if (x.isSprite) { if (x.material.map) x.material.map.dispose(); } else if (x.geometry && !sharedGeo(x.geometry)) x.geometry.dispose(); });
+  }
+
+  globalThis.Models = { PAINTS, plane, animate, jets, setGear, ring, hillGeo, cloudGeo, city, airport, treeGeo, forestGeo, wallGeo, roofGeo, boatGeo, turbineGeo, rotorGeo, lighthouse, windsock, mergeGeos, beacon, label, sky, mat, drop };
 })();

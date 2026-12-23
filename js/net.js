@@ -43,10 +43,20 @@ function supabaseNet() {
     api.profileName = r.name; api.classCode = r.code; api.classTitle = r.title || ''; api.firstTime = !!r.first;
     return r;
   }
+  // Refresh something on a timer, but only while someone can see it: a hidden tab waits and catches up when it is
+  // opened again. Lists marked slow come every 2 minutes, except while the Class tab is open (api.eager).
+  const polls = new Set();
+  function poll(load, ms, slow) {
+    const p = { at: 0, due: () => Date.now() - p.at >= (slow && !api.eager ? Math.max(ms, 120000) : ms) - 1000, run() { p.at = Date.now(); load(); } };
+    p.run(); polls.add(p); const t = setInterval(() => { if (!document.hidden && p.due()) p.run(); }, ms);
+    return () => { clearInterval(t); polls.delete(p); };
+  }
+  const freshen = () => { if (!document.hidden) polls.forEach(p => { if (p.due()) p.run(); }); };
+  document.addEventListener('visibilitychange', freshen);
   // logging must never get in the way of playing
   const quiet = (fn, args) => { if (token) rpc(fn, Object.assign({ p_token: token }, args)).catch(e => { if (e.signedOut) api.onSignedOut && api.onSignedOut(); }); };
   const api = {
-    mode: 'supabase', liveLog: [], uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
+    mode: 'supabase', liveLog: [], eager: false, freshen, uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
     async init() {
       token = stored();
       if (!token) return api;
@@ -72,18 +82,19 @@ function supabaseNet() {
     async ghosts(route) { if (!token) return []; return (await rpc('bf_ghosts', { p_token: token, p_route: route })) || []; },
     // ---- class ----
     watchBoard(cls, cb) {
-      const load = () => token && rpc('bf_leaderboard', { p_token: token }).then(d => cb(d || [])).catch(() => { });
-      load(); const t = setInterval(load, 30000); return () => clearInterval(t);
+      let was = ''; const load = () => token && rpc('bf_leaderboard', { p_token: token }).then(d => { const sig = JSON.stringify(d); if (sig !== was) { was = sig; cb(d || []); } }).catch(() => { });
+      return poll(load, 30000, true);
     },
     watchSettings(cls, cb) {
-      const load = () => token ? rpc('bf_settings', { p_token: token }).then(d => cb(d || null)).catch(() => cb(null)) : cb(null);
-      load(); const t = setInterval(load, 60000); return () => clearInterval(t);
+      // a lost connection keeps the settings we have (nothing yet: the normal ones)
+      let got = false; const load = () => token ? rpc('bf_settings', { p_token: token }).then(d => { got = true; cb(d || null); }).catch(() => { if (!got) cb(null); }) : cb(null);
+      return poll(load, 60000);
     },
     async saveSettings(cls, obj) { await rpc('bf_save_settings', { p_token: token, p_settings: obj }); },
     watchStudents(cb) {
       if (!api.isTeacher) return () => { };
       const load = () => rpc('bf_roster', { p_token: token }).then(d => cb((d || []).map(r => Object.assign({}, r.summary || {}, { name: r.name, cls: api.classCode, at: r.at, id: r.id, hasPin: r.hasPin, locked: r.locked })))).catch(() => { });
-      load(); const t = setInterval(load, 20000); return () => clearInterval(t);
+      return poll(load, 20000, true);
     },
     // ---- teacher ----
     roster() { return rpc('bf_roster', { p_token: token }); },

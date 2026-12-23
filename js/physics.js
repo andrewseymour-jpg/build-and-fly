@@ -43,7 +43,16 @@
   function engCount(build) { const n = +build.n || 1; return TURBINE(build.eng) && (n === 2 || n === 4) ? n : 1; }
 
   // Build = { span, chord, fus, eng, n, tank, ap }
-  function stats(build) {
+  // The same design is asked about many times (every classmate on every leaderboard), and working out the take-off run
+  // is slow, so finished answers are kept. Nobody may change the object they get back.
+  const statCache = new Map();
+  function stats(b) {
+    const k = [b.span, b.chord, b.fus, b.eng, engCount(b), b.tank, !!b.ap, b.inc, b.nose, b.tail, b.sweep].join('|');
+    let s = statCache.get(k);
+    if (!s) { if (statCache.size > 600) statCache.clear(); statCache.set(k, s = workOut(b)); }
+    return s;
+  }
+  function workOut(build) {
     const F = FUSELAGES.find(x => x.id === build.fus), E1 = ENGINES.find(x => x.id === build.eng), T = TANKS.find(x => x.id === build.tank);
     // engine count: turbines (turboprop and jets) can be paired, 2 or 4 on the wings; pistons stay single
     const n = engCount(build), E = n === 1 ? E1 : Object.assign({}, E1, { n, name: n + '× ' + E1.name, P: E1.P && E1.P * n, T: E1.T && E1.T * n, mass: E1.mass * n, cost: E1.cost * n, one: E1 });
