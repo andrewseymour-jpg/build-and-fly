@@ -264,6 +264,17 @@ Supabase's free plan allows each player only **5 presence updates every 30 secon
 - **Positions** go out as Broadcast messages, as often as the class size allows. Each flyer's update reaches everyone else, so the game spaces them to keep flyers × listeners under `liveMsgsPerSec` (default 60, set in `js/config.js`). Two players get 4 updates a second; 5 flying with 10 online about 1 a second; a whole class of 25 all flying at once, about every 10 seconds. Planes are dead-reckoned between updates, so they still move smoothly.
 - **Monthly quota:** a whole class of 25 flying together uses about 60 messages a second, about 200,000 an hour, so the free plan's 2 million covers roughly 10 class-hours of everyone flying at once each month. Fewer flyers use far less. The Supabase dashboard (Reports → Realtime) shows the month's use.
 
+## Money check (teacher view)
+
+The saved game comes from the student's browser, so someone with developer tools can edit their money. To catch that, the server keeps a **money history**: one line for every dollar earned or charged (each question, landing, bonus, ring course, tunnel test, fuel and repair bill). Click a student's **Earned** amount in the teacher view to read it.
+
+- **⚠ Check** appears when a student has over $50 more than their history adds up to. A box under the table shows the numbers.
+- **Jumps:** the server notes any save with over $10,000 more to spend than the one before (the game never pays more than about $5,650 at once). If the history doesn't explain it, it is listed for 60 days, even if the money is changed back.
+- **No Wi-Fi:** lines wait on the student's computer and are sent when they are back online, so offline work counts.
+- **Before the history:** it begins the next time a student signs in, with the money they have then. That starting amount is compared with an estimate of what their logged answers and flights can have paid (flagged when it is over $750 and 10 % too much). Ring money from before December 23, 2026 was not logged, so it can look unexplained.
+- It is only a hint: nothing is blocked and students don't see it. A student who also sends the server made-up lines would not be caught.
+- An existing class server needs `supabase/money-flag.sql` run once (Supabase → SQL Editor). New set-ups get it from `schema.sql`.
+
 ## Teacher test panel (cheat mode)
 
 For trying the whole game quickly, like the test panel in Blomidon Millworks.

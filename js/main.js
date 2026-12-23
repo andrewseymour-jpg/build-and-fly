@@ -124,12 +124,18 @@ const SETS = [{ id: 'hops', name: 'all the short hops', list: HOPS }, { id: 'roa
 function paySets() {
   G.sets = G.sets || {};
   const paid = SETS.filter(x => !G.sets[x.id] && x.list.every(m => (G.done || []).includes(m.id)));
-  for (const x of paid) { G.sets[x.id] = true; G.earned += SET_BONUS; }
+  for (const x of paid) { G.sets[x.id] = true; earn(SET_BONUS, 'Finished ' + x.name); }
   return paid;
 }
 // students who finished a set before this bonus existed get it when they sign in
 function backPaySets() { const p = paySets(); if (p.length) toast(p.map(x => 'Bonus for finishing ' + x.name + ': +' + money(SET_BONUS)).join('. ') + '!', 8); }
-function charge(amount) { const room = Math.max(0, G.earned - (G.spent || 0)); const c = Math.min(Math.round(amount), room); G.spent = (G.spent || 0) + c; return c; }
+function charge(amount, why) { const room = Math.max(0, G.earned - (G.spent || 0)); const c = Math.min(Math.round(amount), room); G.spent = (G.spent || 0) + c; book(-c, why); return c; }
+// Every dollar in or out goes through earn() or charge(), which also write a line in the student's money history on the
+// class server (Ground school answers have their own log with the amount in it). The teacher view adds the lines up:
+// they must match the money in the saved game. The first line is what the student had when the history began.
+function earn(amount, why) { G.earned += amount; book(amount, why); }
+function book(amount, why) { if (!DEMO && amount) NET.logEvent('money', { a: amount, w: why }); }
+function openBook() { if (DEMO || !NET.classLogin || isTeacher() || G.booked) return; G.booked = true; NET.logEvent('money', { a: G.earned - (G.spent || 0), w: 'start' }); }
 
 // ---------- Networking (see net.js): Supabase, claude.ai artifact, or offline ----------
 const NET = makeNet();
@@ -204,7 +210,7 @@ async function afterClassLogin() {
   G = Object.assign(fresh(), best || {}); G.build = sanitizeBuild(G.build);
   G.name = NET.profileName; G.cls = NET.classCode;
   resetSchool(); rankSeen = null; TP.lock();
-  backPaySets();
+  openBook(); backPaySets();
   try { localStorage.setItem('bf-lastcode', NET.classCode); } catch (e) { }
   netReady = true;
   $('signin').classList.remove('on');
@@ -864,7 +870,7 @@ const TN = makeTunnel({ THREE: T, Models: M, Phys: P, renderer: () => renderer()
     finish(c, pick, ok, answer, secs) {
       G.tn = G.tn || {}; const prev = G.tn[c.id], gain = prev ? 0 : (ok ? 150 : 50);
       G.tn[c.id] = { right: ok || !!(prev && prev.right), n: (prev ? prev.n : 0) + 1, first: prev ? prev.first : ok };
-      G.earned += gain; save(); renderTop();
+      if (gain) earn(gain, 'Wind tunnel test'); save(); renderTop();
       if (!DEMO) NET.logEvent('predict', { id: c.id, q: c.q, pick, right: ok, answer, secs, attempt: G.tn[c.id].n });
       if (gain) { const bo = $('bonus'); bo.textContent = '+' + money(gain); bo.classList.remove('pop'); void bo.offsetWidth; bo.classList.add('pop'); }
       return gain;
@@ -1357,6 +1363,7 @@ $('classBox').addEventListener('click', e => {
   const sp = t.closest('[data-spec]'); if (sp && lbCur) return openSpec(lbCur.c, lbCur.list[+sp.dataset.spec]);
   const lb = t.closest('[data-lb]'); if (lb) { lbTab = lb.dataset.lb; try { localStorage.setItem('bf-lbtab', lbTab); } catch (er) { } return renderClass(); }
   if (t.id === 'signOutBtn') return signOut();
+  const bk = t.closest('[data-book]'); if (bk) { if (bk.dataset.book) return openHistory(bk.dataset.book); bookOf = null; return renderClass(); }
   if (t.id === 'repRefresh') { loadClassReport(true); return renderClass(); }
   if (t.id === 'rosterAddBtn') { const names = $('rosterNames').value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); if (!names.length) return; return rosterAct(async () => { const n = await NET.addStudents(names); rosterMsg = ''; if (!n) throw new Error('Those names are already on the list.'); }, `Added ${names.length === 1 ? names[0] : names.length + ' names'}.`, 'rosterNames'); }
   if (t.id === 'newPwBtn') { const pw = $('newPw').value; return rosterAct(() => NET.changePassword(pw), 'Teacher password changed.', 'newPw'); }
@@ -1373,6 +1380,51 @@ function loadClassReport(force) {
   classRepBusy = true;
   NET.report().then(r => { classRep = r || {}; classRepErr = ''; }).catch(e => { classRepErr = e.message; })
     .finally(() => { classRepBusy = false; classRepAt = Date.now(); if (screen === 'class') renderClass(); });
+}
+// ---- Teacher: does each student's money match the work the server saw? ----
+// The saved game comes from the student's browser, so it can be edited there. Answers, flights, ring courses and tunnel
+// challenges are also logged one by one. This adds up the most that work can have paid and flags anyone with clearly more.
+let moneyRows = {}, moneyAt = 0, moneyErr = '';
+function loadMoney() {
+  if (!NET.money || Date.now() - moneyAt < 60000) return; moneyAt = Date.now();
+  NET.money().then(r => { moneyRows = {}; for (const x of r || []) moneyRows[x.id] = moneyCheck(x); moneyErr = ''; })
+    .catch(e => { moneyErr = e.status === 404 ? 'setup' : e.message; }).finally(() => { if (screen === 'class') renderClass(); });
+}
+// one student's money history, newest first (click the Earned amount in the teacher view)
+let bookOf = null;
+function openHistory(id) {
+  const r = studRows.find(q => q.id === id); if (!r) return;
+  bookOf = { id, name: r.name, rows: null, err: '' }; renderClass();
+  const me = bookOf; NET.moneyBook(id).then(l => { me.rows = l || []; }).catch(e => { me.err = e.status === 404 ? 'Run supabase/money-flag.sql in Supabase → SQL Editor first.' : e.message; }).finally(() => { if (bookOf === me && screen === 'class') renderClass(); });
+}
+function bookPanel() {
+  const b = bookOf; if (!b) return '';
+  const line = l => { const q = l.w === 'q' && QS.find(x => x.id === l.q); return l.w === 'start' ? 'Had this when the history began' : l.w === 'q' ? 'Question: ' + (q ? q.q : l.q || '') : l.w; };
+  return `<div class="bookBox"><div class="insHead"><h4>${esc(b.name)}'s money history</h4><button data-book="">Close</button></div>${b.err ? `<p class="bad">${esc(b.err)}</p>` : !b.rows ? '<p class="dim">Loading…</p>' : !b.rows.length ? '<p class="dim">Nothing yet. It starts the next time they sign in.</p>' : `<p class="dim">The balance leaves out the $${START} everyone starts with.${b.rows.length >= 300 ? ' Newest 300 lines.' : ''}</p><div class="scroll"><table><thead><tr><th>When</th><th>What</th><th class="num">Money</th><th class="num">Balance</th></tr></thead><tbody>${b.rows.map(l => `<tr><td>${esc(new Date(l.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(line(l))}</td><td class="num ${l.a < 0 ? 'bad' : ''}">${l.a < 0 ? '−' : '+'}${money(Math.abs(l.a))}</td><td class="num">${money(l.b)}</td></tr>`).join('')}</tbody></table></div>`}</div>`;
+}
+function moneyCheck(x) {
+  const done = new Set(x.done || []), t = x.tests || {}, all = l => l.every(m => done.has(m.id));
+  if (t['Finish everything']) ALLM.forEach(m => done.add(m.id));
+  if (t['Finish all short hops']) HOPS.forEach(m => done.add(m.id));
+  for (let n = t['Finish the next flight'] || 0; n > 0; n--) { const m = HOPS.concat(MISSIONS).find(m => !done.has(m.id)); if (m) done.add(m.id); }
+  const parts = [
+    ['questions', +x.answers || 0],
+    ['flights', ALLM.reduce((a, m) => a + (done.has(m.id) ? m.hop ? HOP_BONUS : MISSION_BONUS : 0), 0) + Object.entries(x.lands || {}).reduce((a, [k, n]) => a + n * (k === 'unknown' ? LAND_PAY.smooth : LAND_PAY[k] || 0), 0) + (x.events || 0) * 40],
+    ['finishing a set', SETS.filter(q => all(q.list)).length * SET_BONUS],
+    ['ring courses', (x.rings || 0) * RING_PAY],
+    ['wind tunnel', (x.predict || 0) * 150],
+    ['test panel', (t['+ $1,000'] || 0) * 1000 + (t['+ $10,000'] || 0) * 10000],
+  ].filter(p => p[1] > 0);
+  const can = parts.reduce((a, p) => a + p[1], 0), bills = Math.min(can, +x.bills || 0);
+  // The most this work can have paid: an estimate, for the time before the money history began.
+  // It compares money left to spend, so wiping the bills in the saved game shows up too
+  const gap = Math.round(((+x.earned || 0) - (+x.spent || 0)) - (can - bills));
+  // With a money history the answer is exact. The estimate still checks what a student brought into it (the start line).
+  const b = x.book && typeof x.book.start === 'number' ? x.book : null, has = (+x.earned || 0) - (+x.spent || 0);
+  const exact = b ? Math.round(has - b.total) : 0, rough = (!b || b.start > 0) && gap > Math.max(750, can * 0.1), byBook = exact > 50, over = byBook || rough;
+  // a jump that the history explains (work done with no Wi-Fi arrives all at once) is fine
+  const jumps = (Array.isArray(x.jumps) ? x.jumps : []).filter(j => !b || (+j.to || 0) > b.peak + 50);
+  return { gap: byBook ? exact : rough ? gap : 0, over, byBook, should: b ? b.total : 0, jumps, flag: over || jumps.length > 0, can, bills, has: (+x.earned || 0) - (+x.spent || 0), parts };
 }
 function insightPanel() {
   loadClassReport();
@@ -1423,20 +1475,22 @@ function renderClass() {
   if (isTeacher() && hasSave) {
     if (!unStud) unStud = NET.watchStudents(rows => { studRows = rows; if (screen === 'class') renderClass(); });
     const rows = studRows.slice().sort((a, b) => String(a.cls).localeCompare(String(b.cls)) || String(a.name).localeCompare(String(b.name)));
+    loadMoney();
+    const odd = rows.map(r => ({ r, m: moneyRows[r.id] })).filter(q => q.m && q.m.flag);
     const weak = r => { const t = Object.entries(r.topics || {}).filter(([, v]) => v.seen >= 2).sort((a, b) => a[1].first / a[1].seen - b[1].first / b[1].seen)[0]; return t ? t[0] : ''; };
     h += `<div class="panel"><h3>Teacher view: all students</h3><p class="dim" style="margin:4px 0 10px">Only you and other editors see this. "First try" counts questions answered correctly on the first attempt.</p>
       <div class="scroll"><table><thead><tr><th>Student</th><th>Class</th><th class="num">Answered</th><th class="num">First try</th><th class="num">Accuracy</th><th class="num">Earned</th><th class="num">Fuel bills</th><th class="num">Repairs</th><th>Furthest</th><th class="num">Flights</th><th>Crashes</th><th>Weakest topic</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.name || '?')}${r.test ? ' <span title="Used the teacher test panel">🧪</span>' : ''}</td><td>${esc(r.cls || '')}</td><td class="num">${esc(r.seen || 0)}/${QS.length}</td><td class="num">${esc(r.first || 0)}</td><td class="num">${esc(r.acc || 0)} %</td><td class="num">${money(r.earned || 0)}</td><td class="num">${money(r.fuelBills || 0)}</td><td class="num">${money(r.repairBills || 0)}</td><td>${esc(r.top ? MISSIONS[r.top - 1].name : '')}</td><td class="num">${esc(r.flights || 0)}</td><td>${esc(Object.entries(r.crashes || {}).map(([k, v]) => CAUSE[k] ? CAUSE[k].short + ' ×' + v : '').filter(Boolean).join(', '))}</td><td>${esc(weak(r))}</td></tr>`).join('') || '<tr><td colspan="12" class="dim">No students yet.</td></tr>'}
-      </tbody></table></div><div style="margin-top:10px"><button id="copyCsv">Copy as CSV (paste into Sheets)</button> <span id="csvMsg" class="dim"></span></div></div>`;
+      ${rows.map(r => `<tr><td>${esc(r.name || '?')}${r.test ? ' <span title="Used the teacher test panel">🧪</span>' : ''}</td><td>${esc(r.cls || '')}</td><td class="num">${esc(r.seen || 0)}/${QS.length}</td><td class="num">${esc(r.first || 0)}</td><td class="num">${esc(r.acc || 0)} %</td><td class="num"><button class="moneyBtn" data-book="${esc(r.id || '')}" title="Money history">${money(+r.earned || 0)}</button>${moneyRows[r.id] && moneyRows[r.id].flag ? '<br><span class="oddMoney">⚠ Check</span>' : ''}</td><td class="num">${money(r.fuelBills || 0)}</td><td class="num">${money(r.repairBills || 0)}</td><td>${esc(r.top ? MISSIONS[r.top - 1].name : '')}</td><td class="num">${esc(r.flights || 0)}</td><td>${esc(Object.entries(r.crashes || {}).map(([k, v]) => CAUSE[k] ? CAUSE[k].short + ' ×' + v : '').filter(Boolean).join(', '))}</td><td>${esc(weak(r))}</td></tr>`).join('') || '<tr><td colspan="12" class="dim">No students yet.</td></tr>'}
+      </tbody></table></div>${bookPanel()}${odd.length ? `<div class="oddBox"><b>Money to check</b><ul>${odd.map(({ r, m }) => `<li>${m.byBook ? `<b>${esc(r.name)}</b> has <b>${money(m.gap)} too much</b>: ${money(m.has)}, but their money history adds up to ${money(m.should)}.` : m.over ? `<b>${esc(r.name)}</b> has about <b>${money(m.gap)} more</b> than their recorded work can explain: ${money(m.has)} after bills, but at most ${money(m.can - m.bills)} from what they did${m.parts.length ? ' (' + m.parts.map(p => esc(p[0]) + ' ' + money(p[1])).join(', ') + (m.bills ? ', bills −' + money(m.bills) : '') + ')' : ' (no work recorded)'}.` : ''}${m.jumps.map(j => `${m.over ? ' Their' : `<b>${esc(r.name)}</b>'s`} money <b>jumped from ${money(+j.from || 0)} to ${money(+j.to || 0)}</b> in one save, ${esc(new Date(j.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.`).join(' ')}</li>`).join('')}</ul><p class="dim">This can mean the saved game was edited. It can also be a glitch, so look at their history and ask before you decide. Work done with no Wi-Fi is added when they come back online. Nothing is blocked and students don't see this.</p></div>` : ''}${moneyErr === 'setup' ? '<p class="dim">The money check needs one more step: run <b>supabase/money-flag.sql</b> in Supabase → SQL Editor.</p>' : moneyErr ? `<p class="dim">Money check: ${esc(moneyErr)}</p>` : ''}<div style="margin-top:10px"><button id="copyCsv">Copy as CSV (paste into Sheets)</button> <span id="csvMsg" class="dim"></span></div></div>`;
   }
   if (!tsDirty) renderTeach();
   if (box._h === h) return; // nothing new: leave the page (scrolling, typing, selected text) alone
   box._h = h; swapHtml(box, h);
   $('copyRep').onclick = () => copy(reportText(summary()), 'copyMsg');
   if ($('copyCsv')) $('copyCsv').onclick = () => {
-    const head = ['name', 'class', 'answered', 'first_try', 'accuracy_pct', 'earned', 'fuel_bills', 'repair_bills', 'furthest_mission', 'flights', 'best_km'].concat(Object.keys(CAUSE).map(k => 'crash_' + k)).concat([...new Set(QS.map(q => q.topic))].map(t => 'firsttry_' + t));
+    const head = ['name', 'class', 'answered', 'first_try', 'accuracy_pct', 'earned', 'fuel_bills', 'repair_bills', 'furthest_mission', 'flights', 'best_km', 'unexplained_money', 'money_jumps'].concat(Object.keys(CAUSE).map(k => 'crash_' + k)).concat([...new Set(QS.map(q => q.topic))].map(t => 'firsttry_' + t));
     const topicsList = [...new Set(QS.map(q => q.topic))];
-    const lines = [head.join(',')].concat(studRows.map(r => [r.name, r.cls, r.seen, r.first, r.acc, r.earned, r.fuelBills || 0, r.repairBills || 0, r.top ? MISSIONS[r.top - 1].name : '', r.flights, r.best].concat(Object.keys(CAUSE).map(k => (r.crashes || {})[k] || 0)).concat(topicsList.map(t => { const v = (r.topics || {})[t]; return v ? v.first + '/' + v.seen : ''; })).map(v => '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"').join(',')));
+    const lines = [head.join(',')].concat(studRows.map(r => [r.name, r.cls, r.seen, r.first, r.acc, r.earned, r.fuelBills || 0, r.repairBills || 0, r.top ? MISSIONS[r.top - 1].name : '', r.flights, r.best, moneyRows[r.id] && moneyRows[r.id].flag ? Math.max(0, moneyRows[r.id].gap) : '', moneyRows[r.id] ? moneyRows[r.id].jumps.length : ''].concat(Object.keys(CAUSE).map(k => (r.crashes || {})[k] || 0)).concat(topicsList.map(t => { const v = (r.topics || {})[t]; return v ? v.first + '/' + v.seen : ''; })).map(v => '"' + String(v === undefined ? '' : v).replace(/"/g, '""') + '"').join(',')));
     copy(lines.join('\n'), 'csvMsg');
   };
 }
@@ -1767,9 +1821,9 @@ function endFlight(res, note) {
   F.live = false; F.res = res;
   const st = F.st, s = F.s, success = res === 'success';
   const usedL = (s.fuelKg - st.fuel) / P.FUEL_KG_PER_L;
-  const fuelBill = charge(usedL * fuelPrice(G.build));
+  const fuelBill = charge(usedL * fuelPrice(G.build), 'Fuel: ' + F.m.name);
   const rate = REPAIR[res] || (success && F.touch && F.touch.crash ? REPAIR.crash : success && F.touch && F.touch.gearUp ? REPAIR.belly : 0); // reached the airport, but on the plane's belly
-  const repair = rate ? charge(Math.max(25, s.cost * rate)) : 0;
+  const repair = rate ? charge(Math.max(25, s.cost * rate), 'Repairs: ' + F.m.name) : 0;
   F.log.push({ d: st.dist / 1000, h: st.h, g: F.gnd || 0, v: st.v * 3.6, gs: (st.gs || 0) * 3.6, f: st.fuel / P.FUEL_KG_PER_L });
   const rec = { m: F.m.id, res, km: Math.round(st.dist / 1000), h: +(F.t / 3600).toFixed(2), fuel: Math.round(st.fuel / P.FUEL_KG_PER_L), used: Math.round(usedL), fuelBill, repair, hail: F.wx && F.wx.hail > 0 ? F.wx.hail : 0, wx: F.wx ? F.wx.sky + '/' + departId : '', b: describe(G.build), build: Object.assign({}, G.build), at: Date.now(), tr: thinLog(F.log, 30).map(p => [Math.round(p.d), Math.round(p.h), Math.round(p.v), Math.round(p.f)]) };
   if (success) rec.land = F.touch ? (F.touch.crash ? 'crash' : F.touch.gearUp ? 'belly' : landGrade(F.touch)) : 'auto';
@@ -1780,14 +1834,14 @@ function endFlight(res, note) {
   F.unlocked = [];
   if (success && !G.done.includes(F.m.id)) {
     const before = ALLM.filter(m => flightOpen(m)).map(m => m.id);
-    G.done.push(F.m.id); bonus = F.m.hop ? HOP_BONUS : MISSION_BONUS; G.earned += bonus;
+    G.done.push(F.m.id); bonus = F.m.hop ? HOP_BONUS : MISSION_BONUS; earn(bonus, 'First finish: ' + F.m.name);
     if (paced()) F.unlocked.push(Q_PER_FLIGHT + ' more Ground school questions');
     for (const m of ALLM) if (flightOpen(m) && !before.includes(m.id)) F.unlocked.push((m.hop ? 'the ' : 'the mission ') + m.name + (m.hop ? ' hop' : ''));
   }
   // landing bonus: only for landing it yourself
   const grade = success ? landGrade(F.touch) : null;
   F.landPay = 0;
-  if (grade) { F.landPay = LAND_PAY[grade]; G.earned += F.landPay; } // paid on every landing you fly yourself
+  if (grade) { F.landPay = LAND_PAY[grade]; earn(F.landPay, 'Landing (' + grade + '): ' + F.m.name); } // paid on every landing you fly yourself
   F.sets = success ? paySets() : [];
   if (success && F.m.hop) hopFinished();
   save(); sendPresence(true);
@@ -2189,7 +2243,8 @@ function stepFlight(rdt) {
         if (F.ring >= F.course.length) {
           const t = F.t - F.ringT0, best = G.course && G.course.t;
           if (!best || t < best) { G.course = { t: Math.round(t), b: Object.assign({}, G.build), at: Date.now() }; save(); }
-          G.earned += RING_PAY; save(); renderTop(); // paid every time
+          earn(RING_PAY, 'Ring course'); save(); renderTop(); // paid every time
+          if (!DEMO) NET.logEvent('ring', { secs: Math.round(t) });
           showWarn('blu', 'Course complete in ' + fmtT(t) + '!' + ' +' + money(RING_PAY) + '.' + (best && t >= best ? ' Your best is ' + fmtT(best) + '.' : ' New personal best!') + ' Ring 1 to go again.', 7);
           F.ring = 0; F.ringT0 = null;
         } else if (F.ring > 1) showWarn('blu', r.name + ' ✓', 1.2);
@@ -2678,7 +2733,7 @@ function wxStep() {
 function wxHail(dt) {
   const W = F.wx; if (!W || F.free || W.hail) return;
   if (W.in === 2 && F.st.h > 1200) W.coreT += dt;
-  if (W.coreT > 8) { W.hail = charge(Math.max(40, F.s.cost * 0.06)) || -1; showWarn('red', `Hail! Ice stones are denting the wings${W.hail > 0 ? ': ' + money(W.hail) + ' repair bill' : ''}. Get out of the storm.`, 7); save(); }
+  if (W.coreT > 8) { W.hail = charge(Math.max(40, F.s.cost * 0.06), 'Hail damage') || -1; showWarn('red', `Hail! Ice stones are denting the wings${W.hail > 0 ? ': ' + money(W.hail) + ' repair bill' : ''}. Get out of the storm.`, 7); save(); }
 }
 // ----- 3D: storm towers, rain streaks, stars, night lights -----
 function buildStorms() {
@@ -3001,9 +3056,9 @@ function openFlightEvent() {
     const b = e.target.closest('[data-ev]');
     if (b) {
       const [label, ok, why] = ev.opts[+b.dataset.ev]; let cost = '';
-      if (ok) { G.earned += 40; cost = ' <span class="pay">+$40 for good airmanship</span>'; }
+      if (ok) { earn(40, 'Good call in flight'); cost = ' <span class="pay">+$40 for good airmanship</span>'; }
       else if (ev.fuel) { const lost = Math.min(F.st.fuel * 0.5, F.s.fuelKg * ev.fuel); F.st.fuel -= lost; cost = ` <span class="bad">−${Math.round(lost / P.FUEL_KG_PER_L)} L of fuel</span>`; }
-      else if (ev.cost) { const c = charge(ev.cost); if (c) cost = ` <span class="bad">−${money(c)} repair bill</span>`; }
+      else if (ev.cost) { const c = charge(ev.cost, 'Repairs: in-flight event'); if (c) cost = ` <span class="bad">−${money(c)} repair bill</span>`; }
       if (!DEMO) NET.logEvent('flightEvent', { id: ev.id, pick: label, right: ok, mission: F.m.id });
       save();
       box.querySelector('.dialog').innerHTML = `<div class="fevTop">⚠ In flight</div><h2>${ok ? '✓ Good call' : '✗ That cost you'}</h2><p>${esc(why)}${cost}</p><button class="go" id="fevGo">Keep flying</button>`;
@@ -3124,7 +3179,7 @@ $('teachBox').addEventListener('click', async e => {
 let testWx = '';
 function testFinish(m) {
   if (G.done.includes(m.id)) return;
-  G.done.push(m.id); G.earned += m.hop ? HOP_BONUS : MISSION_BONUS;
+  G.done.push(m.id); earn(m.hop ? HOP_BONUS : MISSION_BONUS, 'Test panel: finish ' + m.name);
   G.proven = G.proven || {}; G.proven[m.id] = { build: Object.assign({}, G.build), at: Date.now(), h: 0 };
   paySets();
   addFlown(G.build, m.name);
@@ -3150,7 +3205,7 @@ const TP = makeTestPanel({
   esc, G: () => G, F: () => F, NET: () => NET, HOPS, MISSIONS, demo: () => DEMO, nextFlight, finish: testFinish,
   log: a => NET.logEvent('test', { a: String(a).slice(0, 60) }), toast, wx: () => testWx, setWx: v => { testWx = v; },
   jump: testJump, skipLeg: testSkipLeg, resume: () => pauseMenu(false),
-  reset: () => { const keep = { name: G.name, cls: G.cls, test: true }; G = Object.assign(fresh(), keep); rankSeen = null; resetSchool(); },
+  reset: () => { const keep = { name: G.name, cls: G.cls, test: true }; G = Object.assign(fresh(), keep); rankSeen = null; resetSchool(); openBook(); }, earn,
   after: () => { save(); renderTop(); if (screen === 'hangar') renderHangar(); else if (!(F && F.live)) show(screen); },
 });
 function renderAll() { watchClassSettings(); renderTop(); if (screen === 'hangar') { renderHangar(); rebuildStagePlane(); } else show(screen); }

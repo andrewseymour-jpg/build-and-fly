@@ -7,8 +7,8 @@ globalThis.makeTestPanel = function (T) {
   let unlocked = false;
   const WX = [['', 'Normal'], ['clear', 'Clear'], ['rain', 'Rain'], ['storm', 'Thunderstorms']];
   const ACTIONS = [
-    ['+ $1,000', '', () => { T.G().earned += 1000; return '+$1,000'; }],
-    ['+ $10,000', 'Enough for any jet', () => { T.G().earned += 10000; return '+$10,000'; }],
+    ['+ $1,000', '', () => { T.earn(1000, 'Test panel'); return '+$1,000'; }],
+    ['+ $10,000', 'Enough for any jet', () => { T.earn(10000, 'Test panel'); return '+$10,000'; }],
     ['12 more questions', 'Opens another Ground school round now', () => { const G = T.G(); G.qBonus = (G.qBonus || 0) + 12; return '12 more questions'; }],
     ['Open every flight', 'All hops and missions unlocked (until Reset)', () => { T.G().testOpen = true; return 'every flight open'; }],
     ['Finish the next flight', 'Marks it done with its bonus, as if you landed', () => { const m = T.nextFlight(); if (!m) return 'nothing left to finish'; T.finish(m); return 'finished ' + m.name; }],

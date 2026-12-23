@@ -27,6 +27,7 @@ function supabaseNet() {
     if (!r.ok) {
       const msg = (body && body.message) || ('Server error ' + r.status);
       const er = new Error(msg.replace(/^SIGNED_OUT: /, '')); if (/^SIGNED_OUT/.test(msg)) er.signedOut = true;
+      er.status = r.status;
       if (r.status === 404) er.message = 'The class server is not set up yet (run supabase/schema.sql).';
       throw er;
     }
@@ -39,7 +40,7 @@ function supabaseNet() {
   function signedIn(r, remember) {
     if (remember !== undefined) keep(r.token || token, remember);
     if (r.token) token = r.token;
-    me = r; api.uid = (r.code + ':' + r.name).toLowerCase(); api.isTeacher = !!r.teacher; api.needsSignIn = false;
+    me = r; api.uid = (r.code + ':' + r.name).toLowerCase(); openOutbox(api.uid); api.isTeacher = !!r.teacher; api.needsSignIn = false;
     api.profileName = r.name; api.classCode = r.code; api.classTitle = r.title || ''; api.firstTime = !!r.first;
     return r;
   }
@@ -54,7 +55,34 @@ function supabaseNet() {
   const freshen = () => { if (!document.hidden) polls.forEach(p => { if (p.due()) p.run(); }); };
   document.addEventListener('visibilitychange', freshen);
   // logging must never get in the way of playing
-  const quiet = (fn, args) => { if (token) rpc(fn, Object.assign({ p_token: token }, args)).catch(e => { if (e.signedOut) api.onSignedOut && api.onSignedOut(); }); };
+  // Answers and flights go into an outbox. What can't be sent (no Wi-Fi) is kept on this computer and sent later,
+  // so the class report and the money check don't miss any work.
+  let out = [], outKey = '', sending = false, offline = false, outT = 0;
+  const keepOut = () => { try { out.length ? localStorage.setItem(outKey, JSON.stringify(out.slice(-1000))) : localStorage.removeItem(outKey); } catch (e) { } };
+  function openOutbox(uid) {
+    const k = 'bf-out:' + uid; if (k === outKey) return drain();
+    if (outKey && out.length) keepOut();
+    outKey = k; out = []; try { out = JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { } if (!Array.isArray(out)) out = [];
+    drain();
+  }
+  async function drain() {
+    if (sending) return; sending = true; offline = false; clearTimeout(outT); const key = outKey;
+    while (out.length && token && key === outKey) {
+      const m = out[0];
+      try { await rpc(m[0], Object.assign({ p_token: token }, m[1])); }
+      catch (e) {
+        if (key !== outKey) break;
+        if (e.signedOut) { keepOut(); api.onSignedOut && api.onSignedOut(); break; }
+        if (e.offline || e.status >= 500 || e.status === 429) { offline = true; keepOut(); outT = setTimeout(drain, 30000); break; }
+      } // (anything else: the server refused this one, so skip it)
+      if (key !== outKey) break;
+      out.shift(); try { if (localStorage.getItem(outKey)) keepOut(); } catch (e) { }
+    }
+    sending = false; if (key !== outKey) drain();
+  }
+  globalThis.addEventListener('online', () => drain());
+  globalThis.addEventListener('pagehide', () => { if (outKey && out.length) keepOut(); });
+  const quiet = (fn, args) => { if (!token) return; out.push([fn, args]); if (offline) keepOut(); else drain(); };
   const api = {
     mode: 'supabase', liveLog: [], eager: false, freshen, uid: null, isTeacher: false, needsSignIn: true, classLogin: true,
     async init() {
@@ -104,6 +132,8 @@ function supabaseNet() {
     removeStudent(id) { return rpc('bf_remove_student', { p_token: token, p_student: id }); },
     changePassword(pw) { return rpc('bf_change_password', { p_token: token, p_password: pw }); },
     report() { return rpc('bf_report', { p_token: token }); },
+    moneyBook(id) { return rpc('bf_money_book', { p_token: token, p_student: id }); },
+    money() { return rpc('bf_money', { p_token: token }); }, // what each student's logged work paid, next to what their saved game says
     // ---- live map of classmates (Supabase Realtime presence) ----
     // One channel per class. Each join gets a number, so messages from an older channel (closing after a new
     // sign-in) can never overwrite the state of the current one. If the server closes or refuses the channel, it
